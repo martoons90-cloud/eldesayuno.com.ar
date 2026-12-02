@@ -253,6 +253,29 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
     if (file) { event.preventDefault(); void addPhoto(kind, file); }
   };
 
+  const pastePhotoFromClipboard = async (kind: PhotoKind) => {
+    setActivePhoto(kind);
+    setError('');
+    try {
+      if (!navigator.clipboard?.read) throw new Error('Este navegador no permite leer imágenes del portapapeles con el botón. Pegá con Ctrl+V dentro del recuadro o seleccioná un archivo.');
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((type) => type.startsWith('image/'));
+        if (!imageType) continue;
+        const blob = await item.getType(imageType);
+        const extension = imageType.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+        await addPhoto(kind, new File([blob], `${kind}-portapapeles.${extension}`, { type: imageType }));
+        return;
+      }
+      setError('No hay una imagen en el portapapeles. Copiá una foto y volvé a tocar “Pegar foto”.');
+    } catch (cause) {
+      const denied = cause instanceof DOMException && cause.name === 'NotAllowedError';
+      setError(denied
+        ? 'El navegador bloqueó el acceso al portapapeles. Permití el acceso si aparece el aviso, o pegá con Ctrl+V dentro del recuadro.'
+        : cause instanceof Error ? cause.message : 'No se pudo pegar la foto. Probá con Ctrl+V dentro del recuadro o seleccioná el archivo.');
+    }
+  };
+
   const visibleTrips = trips.filter((trip) => {
     const statusMatch = filter === 'todos' || (filter === 'abiertos' ? trip.status !== 'cerrado' : trip.status === 'cerrado');
     const haystack = `${trip.guideNumber} ${trip.remitoNumber} ${trip.driverName} ${trip.plate} ${trip.destination}`.toLowerCase();
@@ -267,7 +290,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
     return <div key={kind} className={`border p-3 outline-none ${activePhoto === kind ? 'border-[#0F766E] bg-teal-50/40 ring-1 ring-[#0F766E]/30' : 'border-[#DED7C2] bg-[#FAF8F5]'}`} onClick={(event) => { setActivePhoto(kind); event.currentTarget.focus(); }} tabIndex={0}>
       <div className="flex items-center gap-2 text-sm font-semibold text-[#18332F]"><FileImage className="h-4 w-4 text-[#0F766E]" />{title}<span className="text-red-600">*</span></div>
       <p className="mt-1 text-xs text-[#637568]">Seleccioná este recuadro y pegá la foto con Ctrl+V, o elegí un archivo. Se optimiza antes de subir.</p>
-      {photo ? <div className="mt-3 flex items-center gap-3"><img src={photo.dataUrl} alt={title} className="h-24 w-20 rounded border border-[#DCD4C0] bg-white object-cover" /><div className="min-w-0"><p className="text-xs font-semibold text-[#18332F]">Foto lista</p><p className="text-[11px] text-[#637568]">{(photo.size / 1024).toFixed(0)} KB · JPG optimizado</p><button type="button" onClick={() => setPhotos((current) => ({ ...current, [kind]: null }))} className="mt-2 text-xs font-semibold text-red-700">Quitar foto</button></div></div> : <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><Upload className="h-4 w-4" />Seleccionar foto<input type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => void addPhoto(kind, event.target.files?.[0])} /></label>}
+      {photo ? <div className="mt-3 flex items-center gap-3"><img src={photo.dataUrl} alt={title} className="h-24 w-20 rounded border border-[#DCD4C0] bg-white object-cover" /><div className="min-w-0"><p className="text-xs font-semibold text-[#18332F]">Foto lista</p><p className="text-[11px] text-[#637568]">{(photo.size / 1024).toFixed(0)} KB · JPG optimizado</p><button type="button" onClick={() => setPhotos((current) => ({ ...current, [kind]: null }))} className="mt-2 text-xs font-semibold text-red-700">Quitar foto</button></div></div> : <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void pastePhotoFromClipboard(kind)} className="inline-flex cursor-pointer items-center gap-2 rounded border border-[#0F766E] bg-teal-50 px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-teal-100"><Clipboard className="h-4 w-4" />Pegar foto</button><label className="inline-flex cursor-pointer items-center gap-2 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><Upload className="h-4 w-4" />Seleccionar foto<input type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => void addPhoto(kind, event.target.files?.[0])} /></label></div>}
     </div>;
   };
 
