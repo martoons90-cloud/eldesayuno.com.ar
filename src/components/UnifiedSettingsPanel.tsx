@@ -164,7 +164,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
 
   const handleOpenSharesMatrix = () => {
     const initialMap: Record<string, number> = {};
-    users.forEach((u) => {
+    users.filter((u) => u.role !== 'staff').forEach((u) => {
       initialMap[u.id] = typeof u.sharePercentage === 'number' && !isNaN(u.sharePercentage)
         ? u.sharePercentage
         : 6.25;
@@ -198,7 +198,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
       lines.push(`   • Usuario: ${u.username || u.email.split('@')[0]}`);
       lines.push(`   • Contraseña: ${u.password || '******'}`);
       lines.push(`   • Parte: ${u.partName}`);
-      lines.push(`   • Rol: ${u.role === 'admin' ? 'Administrador' : 'Copropietario'}`);
+      lines.push(`   • Rol: ${u.role === 'staff' ? 'Administrativo' : u.role === 'admin' ? 'Administrador' : 'Copropietario'}`);
       lines.push('');
     });
 
@@ -875,6 +875,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
     role?: UserRole;
     isCabezaDeEquipo?: boolean;
     isFiduciante?: boolean;
+    moduleAccess?: User['moduleAccess'];
   }): Promise<boolean> => {
     let saved = false;
     if (userData.id) {
@@ -894,6 +895,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
           role: userData.role || existing.role,
           isCabezaDeEquipo: userData.isCabezaDeEquipo !== undefined ? userData.isCabezaDeEquipo : existing.isCabezaDeEquipo,
           isFiduciante: userData.isFiduciante !== undefined ? userData.isFiduciante : existing.isFiduciante,
+          moduleAccess: userData.moduleAccess ?? existing.moduleAccess,
         });
       }
     } else {
@@ -908,6 +910,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
         role: userData.role || 'owner',
         isCabezaDeEquipo: Boolean(userData.isCabezaDeEquipo),
         isFiduciante: Boolean(userData.isFiduciante),
+        moduleAccess: userData.moduleAccess || {},
         annualQuotaDays: userData.annualQuotaDays,
         sharePercentage: typeof userData.sharePercentage === 'number' ? userData.sharePercentage : 6.25,
         usedDays: 0,
@@ -928,7 +931,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
     if (!saved) return false;
     setEditingUser(null);
     setIsNewUserModalOpen(false);
-    showSuccess('Copropietario guardado correctamente.');
+    showSuccess(userData.role === 'staff' ? 'Usuario administrativo guardado correctamente.' : 'Copropietario guardado correctamente.');
     return true;
   };
 
@@ -1064,7 +1067,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
     }));
 
     const independents = users
-      .filter((user) => !isGrouped(user))
+      .filter((user) => user.role !== 'staff' && !isGrouped(user))
       .sort((a, b) => a.name.localeCompare(b.name));
 
     if (independents.length > 0) {
@@ -1074,6 +1077,13 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
         color: '#64748B',
         members: independents,
       });
+    }
+
+    const administrativeStaff = users
+      .filter((user) => user.role === 'staff')
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (administrativeStaff.length > 0) {
+      groups.push({ id: 'administrativos', label: 'Personal administrativo', color: '#0F766E', members: administrativeStaff });
     }
 
     return groups;
@@ -1222,10 +1232,10 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                 <div>
                   <h3 className="text-base font-bold text-[#163323] flex items-center gap-2">
                     <Users className="w-5 h-5 text-[#1B3B2B]" />
-                    <span>Padrón de Copropietarios & Gestión de Accesos</span>
+                    <span>Usuarios y Gestión de Accesos</span>
                   </h3>
                   <p className="text-xs text-[#7A8E7E] mt-0.5">
-                    Directorio de las 4 partes, contraseñas de acceso y administración de poderes fiduciarios.
+                    Administre copropietarios y personal administrativo, sus cuentas y permisos por sección.
                   </p>
                 </div>
 
@@ -1285,14 +1295,14 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                     className="px-3.5 py-2 bg-[#1B3B2B] hover:bg-[#132A1F] text-white text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer flex items-center gap-1.5 self-start sm:self-auto shadow-xs"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#BFA270]" />
-                    <span>Alta Copropietario</span>
+                    <span>Alta de usuario</span>
                   </button>
                 </div>
               </div>
 
               {/* KPI Shares Distribution Banner */}
               {(() => {
-                const totalAssignedShares = users.reduce((acc, u) => acc + (u.sharePercentage || 0), 0);
+                const totalAssignedShares = users.filter((u) => u.role !== 'staff').reduce((acc, u) => acc + (u.sharePercentage || 0), 0);
                 const isSharesBalanced = Math.abs(totalAssignedShares - 100) < 0.05;
                 return (
                   <div className={`p-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs ${
@@ -1418,7 +1428,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                 <table className="w-full text-xs text-left">
                   <thead className="bg-[#F8F5EE] border-b border-[#E3DFC8] text-[#55695B] uppercase font-bold text-[10px] tracking-wider">
                     <tr>
-                      <th className="py-3 px-3">Copropietario</th>
+                      <th className="py-3 px-3">Usuario</th>
                       <th className="py-3 px-3">Cabeza / Grupo</th>
                       <th className="py-3 px-3">% Acciones / Aporte</th>
                       <th className="py-3 px-3">Color Calendario</th>
@@ -1437,7 +1447,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                               <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: group.color }} />
                               <span>{group.label}</span>
                               <span className="font-medium normal-case tracking-normal text-[#7A8E7E]">
-                                {group.members.length} {group.members.length === 1 ? 'copropietario' : 'copropietarios'}
+                                {group.members.length} {group.id === 'administrativos' ? (group.members.length === 1 ? 'administrativo' : 'administrativos') : (group.members.length === 1 ? 'copropietario' : 'copropietarios')}
                               </span>
                             </div>
                           </td>
@@ -1466,7 +1476,12 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                             </div>
                           </td>
                           <td className="py-3 px-3">
-                            {!u.cabezaNumber || u.cabezaNumber === 0 || u.partName.toLowerCase().includes('sin') || u.partName.toLowerCase().includes('independiente') ? (
+                            {u.role === 'staff' ? (
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: u.color }} />
+                                <span>Administrativo</span>
+                              </span>
+                            ) : !u.cabezaNumber || u.cabezaNumber === 0 || u.partName.toLowerCase().includes('sin') || u.partName.toLowerCase().includes('independiente') ? (
                               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold rounded-2xs bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs">
                                 <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: u.color }} />
                                 <span>Sin Grupo (Independiente)</span>
@@ -1483,6 +1498,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                           </td>
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-1.5">
+                              {u.role === 'staff' ? <span className="text-[10px] text-[#7A8E7E]">No societario</span> : <>
                               <span className="font-mono font-bold text-xs text-[#163323] bg-[#EFE9DB] px-2 py-0.5 border border-[#DCD4C0]">
                                 {(u.sharePercentage ?? 6.25).toFixed(4)}%
                               </span>
@@ -1497,6 +1513,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                               >
                                 Ajustar
                               </button>
+                              </>}
                             </div>
                           </td>
                           <td className="py-3 px-3">
@@ -1712,7 +1729,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                 </div>
                 {permissionTarget && (
                   <div className="rounded-lg border border-[#D9E3E0] bg-white px-3 py-2 text-xs text-[#536761]">
-                    <span className="font-bold text-[#18332F]">Rol base:</span> {isUserIntendente(permissionTarget) ? 'Intendencia (acceso total)' : permissionTarget.role === 'admin' ? 'Administrador' : permissionTarget.role === 'fiduciante' ? 'Fiduciante' : permissionTarget.isCabezaDeEquipo ? 'Cabeza de grupo' : 'Copropietario'}
+                    <span className="font-bold text-[#18332F]">Rol base:</span> {isUserIntendente(permissionTarget) ? 'Intendencia (acceso total)' : permissionTarget.role === 'staff' ? 'Administrativo (sin accesos predeterminados)' : permissionTarget.role === 'admin' ? 'Administrador' : permissionTarget.role === 'fiduciante' ? 'Fiduciante' : permissionTarget.isCabezaDeEquipo ? 'Cabeza de grupo' : 'Copropietario'}
                   </div>
                 )}
               </div>

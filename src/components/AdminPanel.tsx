@@ -103,7 +103,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       lines.push(`   • Usuario: ${u.username || u.email.split('@')[0]}`);
       lines.push(`   • Contraseña: ${u.password || '******'}`);
       lines.push(`   • Parte: ${u.partName}`);
-      lines.push(`   • Rol: ${u.role === 'admin' ? 'Administrador' : 'Copropietario'}`);
+      lines.push(`   • Rol: ${u.role === 'staff' ? 'Administrativo' : u.role === 'admin' ? 'Administrador' : 'Copropietario'}`);
       lines.push('');
     });
 
@@ -190,6 +190,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     role?: UserRole;
     isCabezaDeEquipo?: boolean;
     isFiduciante?: boolean;
+    moduleAccess?: User['moduleAccess'];
   }): Promise<boolean> => {
     let saved = false;
     if (userData.id) {
@@ -209,6 +210,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           role: userData.role || existing.role,
           isCabezaDeEquipo: userData.isCabezaDeEquipo !== undefined ? userData.isCabezaDeEquipo : existing.isCabezaDeEquipo,
           isFiduciante: userData.isFiduciante !== undefined ? userData.isFiduciante : existing.isFiduciante,
+          moduleAccess: userData.moduleAccess ?? existing.moduleAccess,
         });
       }
     } else {
@@ -223,6 +225,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         role: userData.role || 'owner',
         isCabezaDeEquipo: Boolean(userData.isCabezaDeEquipo),
         isFiduciante: Boolean(userData.isFiduciante),
+        moduleAccess: userData.moduleAccess || {},
         annualQuotaDays: typeof userData.annualQuotaDays === 'number' ? userData.annualQuotaDays : 30,
         sharePercentage: typeof userData.sharePercentage === 'number' ? userData.sharePercentage : 0,
         usedDays: 0,

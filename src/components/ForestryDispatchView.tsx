@@ -1,0 +1,308 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CalendarDays, Check, Clipboard, FileImage, FileText, LoaderCircle, Plus, Scale, Truck, Upload, X } from 'lucide-react';
+import { User } from '../types';
+
+interface ForestryDispatchViewProps {
+  currentUser: User;
+  canManage: boolean;
+}
+
+interface ForestryTrip {
+  id: string;
+  status: 'salida' | 'cerrado';
+  departureDate: string;
+  guideNumber: string;
+  guideReferenceSeries: string;
+  guideReferenceNumber: string;
+  remitoNumber: string;
+  invoiceNumber: string;
+  driverName: string;
+  driverDni: string;
+  vehicleOwner: string;
+  plate: string;
+  origin: string;
+  locality: string;
+  department: string;
+  destination: string;
+  consignee: string;
+  domicile: string;
+  forestClass: string;
+  species: string;
+  volumeM3: number;
+  notes: string;
+  guideImageUrl: string;
+  remitoImageUrl: string;
+  returnDate: string;
+  weightTons: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface TripForm {
+  departureDate: string;
+  guideNumber: string;
+  guideReferenceSeries: string;
+  guideReferenceNumber: string;
+  remitoNumber: string;
+  invoiceNumber: string;
+  driverName: string;
+  driverDni: string;
+  vehicleOwner: string;
+  plate: string;
+  origin: string;
+  locality: string;
+  department: string;
+  destination: string;
+  consignee: string;
+  domicile: string;
+  forestClass: string;
+  species: string;
+  volumeM3: string;
+  notes: string;
+}
+
+type PhotoKind = 'guide' | 'remito';
+interface PhotoDraft { file: File; dataUrl: string; size: number }
+
+const localToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+const blankForm = (): TripForm => ({
+  departureDate: localToday(), guideNumber: '', guideReferenceSeries: '', guideReferenceNumber: '', remitoNumber: '', invoiceNumber: '',
+  driverName: '', driverDni: '', vehicleOwner: '', plate: '', origin: 'El Desayuno', locality: 'San Salvador de Jujuy', department: 'Manuel Belgrano',
+  destination: 'Río Blanco', consignee: 'Papel Noa', domicile: '', forestClass: 'Leña', species: 'Eucalipto', volumeM3: '', notes: '',
+});
+
+const formatDate = (value?: string) => value ? new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00`)) : '—';
+const formatNumber = (value: number) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 }).format(value);
+
+const compressImage = async (source: File): Promise<PhotoDraft> => {
+  const bitmap = await createImageBitmap(source);
+  const maxSide = 1800;
+  const ratio = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+  canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('No se pudo preparar la imagen.');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error('No se pudo comprimir la imagen.')), 'image/jpeg', 0.7));
+  const file = new File([blob], `${source.name.replace(/\.[^.]+$/, '') || 'documento'}.jpg`, { type: 'image/jpeg' });
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    reader.readAsDataURL(file);
+  });
+  return { file, dataUrl, size: blob.size };
+};
+
+const emptyPhoto: Record<PhotoKind, PhotoDraft | null> = { guide: null, remito: null };
+
+export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ currentUser, canManage }) => {
+  const [trips, setTrips] = useState<ForestryTrip[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState<TripForm>(blankForm);
+  const [photos, setPhotos] = useState<Record<PhotoKind, PhotoDraft | null>>(emptyPhoto);
+  const [activePhoto, setActivePhoto] = useState<PhotoKind>('guide');
+  const [closingTrip, setClosingTrip] = useState<ForestryTrip | null>(null);
+  const [returnDate, setReturnDate] = useState(localToday());
+  const [weightTons, setWeightTons] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [filter, setFilter] = useState<'abiertos' | 'todos' | 'cerrados'>('abiertos');
+  const [search, setSearch] = useState('');
+
+  const loadTrips = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/forestry/trips');
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !Array.isArray(payload.trips)) throw new Error(payload.error || 'No se pudieron cargar los viajes.');
+      setTrips(payload.trips);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudieron cargar los viajes.');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void loadTrips(); }, [loadTrips]);
+
+  const addPhoto = async (kind: PhotoKind, file?: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setError('Adjuntá una foto en formato de imagen.'); return; }
+    setError('');
+    try {
+      const photo = await compressImage(file);
+      setPhotos((current) => ({ ...current, [kind]: photo }));
+      setActivePhoto(kind);
+      setMessage(`Foto optimizada: ${(photo.size / 1024).toFixed(0)} KB.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo preparar la foto.'); }
+  };
+
+  const uploadPhoto = async (photo: PhotoDraft, name: string) => {
+    const response = await fetch('/api/r2/upload', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file: photo.dataUrl, filename: name, folder: 'fotos' }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.success || !payload.url) throw new Error(payload.error || 'No se pudo guardar la foto del comprobante.');
+    return String(payload.url);
+  };
+
+  const updateField = (key: keyof TripForm, value: string) => setForm((current) => ({ ...current, [key]: value }));
+
+  const saveDeparture = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setError('');
+    if (!photos.guide || !photos.remito) { setError('Adjuntá la foto de la guía y del remito para registrar la salida. Podés seleccionar los archivos o pegarlos con Ctrl+V.'); return; }
+    const volume = Number(form.volumeM3.replace(',', '.'));
+    if (!form.driverName.trim() || !form.plate.trim() || !form.guideNumber.trim() || !form.remitoNumber.trim() || !Number.isFinite(volume) || volume <= 0) {
+      setError('Completá chofer, patente, número de guía, número de remito y metros cúbicos antes de guardar.'); return;
+    }
+    setSaving(true);
+    try {
+      const [guideImageUrl, remitoImageUrl] = await Promise.all([
+        uploadPhoto(photos.guide, `guia-${form.guideNumber}.jpg`),
+        uploadPhoto(photos.remito, `remito-${form.remitoNumber}.jpg`),
+      ]);
+      const trip: ForestryTrip = {
+        ...form,
+        id: `forest-trip-${crypto.randomUUID()}`,
+        status: 'salida',
+        volumeM3: volume,
+        weightTons: null,
+        returnDate: '',
+        guideImageUrl,
+        remitoImageUrl,
+        createdBy: currentUser.name,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      } as ForestryTrip;
+      const response = await fetch('/api/forestry/trips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(trip) });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'No se pudo guardar la salida.');
+      setTrips((current) => [payload.trip || trip, ...current.filter((item) => item.id !== trip.id)]);
+      setForm(blankForm());
+      setPhotos(emptyPhoto);
+      setShowForm(false);
+      setMessage('Salida registrada con las fotos de la guía y el remito.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo registrar la salida.'); }
+    finally { setSaving(false); }
+  };
+
+  const closeTrip = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!closingTrip || saving) return;
+    const weight = Number(weightTons.replace(',', '.'));
+    if (!Number.isFinite(weight) || weight <= 0) { setError('Ingresá el peso del camión en toneladas.'); return; }
+    setSaving(true); setError('');
+    try {
+      const updated = { ...closingTrip, status: 'cerrado' as const, returnDate, weightTons: weight, updatedAt: new Date().toISOString() };
+      const response = await fetch('/api/forestry/trips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updated) });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || 'No se pudo cerrar el viaje.');
+      setTrips((current) => current.map((trip) => trip.id === updated.id ? (payload.trip || updated) : trip));
+      setClosingTrip(null); setWeightTons(''); setMessage(`Viaje ${closingTrip.guideNumber} cerrado con ${formatNumber(weight)} t.`);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo cerrar el viaje.'); }
+    finally { setSaving(false); }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>, kind: PhotoKind) => {
+    const imageItem = Array.from(event.clipboardData.items).find((item) => item.type.startsWith('image/'));
+    const file = imageItem?.getAsFile();
+    if (file) { event.preventDefault(); void addPhoto(kind, file); }
+  };
+
+  const visibleTrips = trips.filter((trip) => {
+    const statusMatch = filter === 'todos' || (filter === 'abiertos' ? trip.status !== 'cerrado' : trip.status === 'cerrado');
+    const haystack = `${trip.guideNumber} ${trip.remitoNumber} ${trip.driverName} ${trip.plate} ${trip.destination}`.toLowerCase();
+    return statusMatch && haystack.includes(search.trim().toLowerCase());
+  });
+  const openTrips = trips.filter((trip) => trip.status !== 'cerrado');
+  const sumVolume = trips.reduce((sum, trip) => sum + Number(trip.volumeM3 || 0), 0);
+  const sumWeight = trips.reduce((sum, trip) => sum + Number(trip.weightTons || 0), 0);
+
+  const photoPanel = (kind: PhotoKind, title: string) => {
+    const photo = photos[kind];
+    return <div key={kind} className={`border p-3 ${activePhoto === kind ? 'border-[#0F766E] bg-teal-50/40' : 'border-[#DED7C2] bg-[#FAF8F5]'}`} onClick={() => setActivePhoto(kind)} onPaste={(event) => handlePaste(event, kind)} tabIndex={0}>
+      <div className="flex items-center gap-2 text-sm font-semibold text-[#18332F]"><FileImage className="h-4 w-4 text-[#0F766E]" />{title}<span className="text-red-600">*</span></div>
+      <p className="mt-1 text-xs text-[#637568]">Tocá aquí y pegá con Ctrl+V, o elegí una foto. Se optimiza antes de subir.</p>
+      {photo ? <div className="mt-3 flex items-center gap-3"><img src={photo.dataUrl} alt={title} className="h-24 w-20 rounded border border-[#DCD4C0] bg-white object-cover" /><div className="min-w-0"><p className="text-xs font-semibold text-[#18332F]">Foto lista</p><p className="text-[11px] text-[#637568]">{(photo.size / 1024).toFixed(0)} KB · JPG optimizado</p><button type="button" onClick={() => setPhotos((current) => ({ ...current, [kind]: null }))} className="mt-2 text-xs font-semibold text-red-700">Quitar foto</button></div></div> : <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><Upload className="h-4 w-4" />Seleccionar foto<input type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => void addPhoto(kind, event.target.files?.[0])} /></label>}
+    </div>;
+  };
+
+  return <div className="mx-auto max-w-[1500px] space-y-5 px-2 pb-8 md:px-5">
+    <section className="flex flex-col gap-4 border border-[#DED7C2] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A6A32]">Operación de transporte forestal</p><h1 className="mt-1 font-serif text-2xl font-semibold text-[#18332F]">Salidas de madera</h1><p className="mt-1 max-w-2xl text-sm text-[#637568]">Registrá guía, remito y volumen al salir. Al regreso, anotá el peso informado para cerrar el viaje.</p></div>
+      {canManage && <button type="button" onClick={() => { setError(''); setMessage(''); setShowForm(true); }} className="inline-flex items-center justify-center gap-2 rounded bg-[#183A31] px-4 py-3 text-sm font-semibold text-white hover:bg-[#245044]"><Plus className="h-4 w-4" />Registrar salida</button>}
+    </section>
+
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[['VIAJES AÚN EN RUTA', String(openTrips.length), 'Esperando peso de regreso'], ['VOLUMEN DESPACHADO', `${formatNumber(sumVolume)} m³`, 'Total de viajes registrados'], ['PESO DE INGRESO', `${formatNumber(sumWeight)} t`, 'Viajes ya cerrados'], ['PENDIENTES DE CIERRE', String(openTrips.length), 'Registrar el peso informado']].map(([label, value, hint]) => <div key={label} className="border border-[#DED7C2] bg-white p-4"><p className="text-[10px] font-bold tracking-wider text-[#637568]">{label}</p><p className="mt-2 font-mono text-xl font-bold text-[#18332F]">{value}</p><p className="mt-1 text-xs text-[#7A8E7E]">{hint}</p></div>)}
+    </section>
+
+    {(message || error) && <div role="status" className={`flex items-start justify-between gap-3 border px-4 py-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}><span>{error || message}</span><button type="button" onClick={() => { setError(''); setMessage(''); }} aria-label="Cerrar mensaje"><X className="h-4 w-4" /></button></div>}
+
+    {showForm && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-6"><form onSubmit={saveDeparture} className="my-4 max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded border border-[#DED7C2] bg-white shadow-2xl">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#DED7C2] bg-white px-5 py-4"><div><p className="text-[10px] font-bold uppercase tracking-widest text-[#9A6A32]">Etapa 1 · Control de salida</p><h2 className="mt-1 font-serif text-xl font-semibold text-[#18332F]">Registrar camión y documentación</h2></div><button type="button" onClick={() => setShowForm(false)} className="rounded p-1 text-[#637568] hover:bg-[#F4EFE6]" aria-label="Cerrar"><X className="h-5 w-5" /></button></div>
+      <div className="space-y-5 p-5">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Fecha de salida *"><input required type="date" value={form.departureDate} onChange={(e) => updateField('departureDate', e.target.value)} className={inputClass} /></Field>
+          <Field label="N.º guía forestal · serie A *"><input required value={form.guideNumber} onChange={(e) => updateField('guideNumber', e.target.value)} placeholder="Ej. 00004894" className={inputClass} /></Field>
+          <div className="grid grid-cols-2 gap-2"><Field label="Guía serie referida"><input value={form.guideReferenceSeries} onChange={(e) => updateField('guideReferenceSeries', e.target.value)} placeholder="C" className={inputClass} /></Field><Field label="N.º"><input value={form.guideReferenceNumber} onChange={(e) => updateField('guideReferenceNumber', e.target.value)} placeholder="623" className={inputClass} /></Field></div>
+          <Field label="N.º remito *"><input required value={form.remitoNumber} onChange={(e) => updateField('remitoNumber', e.target.value)} placeholder="0002-00000011" className={inputClass} /></Field>
+          <Field label="Factura N.º (si corresponde)"><input value={form.invoiceNumber} onChange={(e) => updateField('invoiceNumber', e.target.value)} className={inputClass} /></Field>
+          <Field label="Chofer *"><input required value={form.driverName} onChange={(e) => updateField('driverName', e.target.value)} className={inputClass} /></Field>
+          <Field label="DNI del chofer"><input value={form.driverDni} onChange={(e) => updateField('driverDni', e.target.value)} className={inputClass} /></Field>
+          <Field label="Propietario del vehículo"><input value={form.vehicleOwner} onChange={(e) => updateField('vehicleOwner', e.target.value)} placeholder="Ej. Mismo" className={inputClass} /></Field>
+          <Field label="Patente *"><input required value={form.plate} onChange={(e) => updateField('plate', e.target.value.toUpperCase())} className={inputClass} /></Field>
+          <Field label="Lugar de salida"><input value={form.origin} onChange={(e) => updateField('origin', e.target.value)} className={inputClass} /></Field>
+          <Field label="Localidad / departamento"><input value={form.locality} onChange={(e) => updateField('locality', e.target.value)} className={inputClass} /></Field>
+          <Field label="Departamento"><input value={form.department} onChange={(e) => updateField('department', e.target.value)} className={inputClass} /></Field>
+          <Field label="Destino *"><input required value={form.destination} onChange={(e) => updateField('destination', e.target.value)} className={inputClass} /></Field>
+          <Field label="Consignatario"><input value={form.consignee} onChange={(e) => updateField('consignee', e.target.value)} className={inputClass} /></Field>
+          <Field label="Domicilio consignatario"><input value={form.domicile} onChange={(e) => updateField('domicile', e.target.value)} className={inputClass} /></Field>
+          <Field label="Clase de producto"><input value={form.forestClass} onChange={(e) => updateField('forestClass', e.target.value)} className={inputClass} /></Field>
+          <Field label="Especie *"><input required value={form.species} onChange={(e) => updateField('species', e.target.value)} className={inputClass} /></Field>
+          <Field label="Volumen medido en garita (m³) *"><input required type="number" min="0.001" step="0.001" value={form.volumeM3} onChange={(e) => updateField('volumeM3', e.target.value)} placeholder="13,808" className={inputClass} /></Field>
+        </div>
+        <Field label="Aclaraciones"><textarea rows={2} value={form.notes} onChange={(e) => updateField('notes', e.target.value)} className={inputClass} placeholder="Anotaciones del control de salida" /></Field>
+        <div className="grid gap-3 md:grid-cols-2">{photoPanel('guide', 'Foto de la guía')} {photoPanel('remito', 'Foto del remito triplicado')}</div>
+        <div className="flex flex-col-reverse gap-2 border-t border-[#EFEAE0] pt-4 sm:flex-row sm:justify-end"><button type="button" onClick={() => setShowForm(false)} className="rounded border border-[#DCD4C0] px-4 py-2 text-sm font-semibold text-[#18332F]">Cancelar</button><button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded bg-[#183A31] px-5 py-2 text-sm font-semibold text-white disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{saving ? 'Guardando…' : 'Registrar salida'}</button></div>
+      </div>
+    </form></div>}
+
+    <section className="overflow-hidden border border-[#DED7C2] bg-white">
+      <div className="flex flex-col gap-3 border-b border-[#DED7C2] p-4 lg:flex-row lg:items-center lg:justify-between"><div className="flex items-center gap-2 font-semibold text-[#18332F]"><Truck className="h-4 w-4 text-[#9A6A32]" />Registro de viajes</div><div className="flex flex-wrap gap-2"><div className="flex rounded border border-[#DED7C2] p-0.5">{(['abiertos', 'todos', 'cerrados'] as const).map((item) => <button type="button" key={item} onClick={() => setFilter(item)} className={`rounded px-3 py-1.5 text-xs font-semibold ${filter === item ? 'bg-[#183A31] text-white' : 'text-[#637568] hover:bg-[#F4EFE6]'}`}>{item === 'abiertos' ? 'En ruta' : item === 'todos' ? 'Todos' : 'Cerrados'}</button>)}</div><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar guía, patente o chofer…" className="min-w-56 rounded border border-[#DCD4C0] px-3 py-2 text-xs" /></div></div>
+      {loading ? <div className="flex items-center justify-center gap-2 p-12 text-sm text-[#637568]"><LoaderCircle className="h-4 w-4 animate-spin" />Cargando viajes…</div> : visibleTrips.length === 0 ? <div className="p-12 text-center"><Truck className="mx-auto h-8 w-8 text-[#A9B7AE]" /><p className="mt-2 text-sm font-semibold text-[#18332F]">No hay viajes en esta vista</p><p className="mt-1 text-xs text-[#7A8E7E]">Las salidas registradas y su estado aparecerán acá.</p></div> : <div className="divide-y divide-[#EFEAE0]">{visibleTrips.map((trip) => <article key={trip.id} className="p-4 sm:p-5">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-[#18332F]">Guía {trip.guideNumber}</h3><span className={`rounded px-2 py-1 text-[10px] font-bold uppercase ${trip.status === 'cerrado' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{trip.status === 'cerrado' ? 'Cerrado · con peso' : 'En ruta · falta peso'}</span></div>
+          <p className="mt-1 text-xs text-[#637568]">Salida {formatDate(trip.departureDate)} · Remito {trip.remitoNumber}{trip.guideReferenceSeries || trip.guideReferenceNumber ? ` · Guía referida ${trip.guideReferenceSeries} ${trip.guideReferenceNumber}` : ''}</p>
+          <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4"><Info label="Chofer" value={trip.driverName} /><Info label="DNI" value={trip.driverDni || '—'} /><Info label="Patente" value={trip.plate} /><Info label="Destino" value={`${trip.consignee || ''}${trip.destination ? ` · ${trip.destination}` : ''}`} /><Info label="Producto" value={`${trip.forestClass} · ${trip.species}`} /><Info label="Medido en garita" value={`${formatNumber(trip.volumeM3)} m³`} /><Info label="Factura" value={trip.invoiceNumber || 'Sin factura asociada'} />{trip.status === 'cerrado' && <Info label="Peso de regreso" value={`${formatNumber(Number(trip.weightTons))} t · ${formatDate(trip.returnDate)}`} />}</div>
+          {trip.notes && <p className="mt-3 text-xs text-[#637568]">Aclaración: {trip.notes}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">{trip.guideImageUrl && <a href={trip.guideImageUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><FileText className="h-3.5 w-3.5 text-[#0F766E]" />Ver guía</a>}{trip.remitoImageUrl && <a href={trip.remitoImageUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><FileText className="h-3.5 w-3.5 text-[#9A6A32]" />Ver remito triplicado</a>}</div>
+        </div>
+        {canManage && trip.status !== 'cerrado' && <button type="button" onClick={() => { setClosingTrip(trip); setReturnDate(localToday()); setWeightTons(''); setError(''); }} className="inline-flex shrink-0 items-center justify-center gap-2 rounded bg-[#183A31] px-4 py-2.5 text-sm font-semibold text-white"><Scale className="h-4 w-4" />Cargar peso y cerrar</button>}
+        {closingTrip?.id === trip.id && <form onSubmit={closeTrip} className="mt-5 grid gap-3 border-t border-[#EFEAE0] pt-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"><Field label="Fecha de regreso"><input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className={inputClass} /></Field><Field label="Peso informado (toneladas) *"><input required type="number" min="0.001" step="0.001" value={weightTons} onChange={(e) => setWeightTons(e.target.value)} placeholder="Ej. 32,49" className={inputClass} /></Field><button disabled={saving} className="inline-flex justify-center gap-2 rounded bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Cerrar viaje</button><button type="button" onClick={() => setClosingTrip(null)} className="rounded border border-[#DCD4C0] px-4 py-2.5 text-sm font-semibold text-[#18332F]">Cancelar</button></form>}
+        </div>
+      </article>)}</div>}
+      <div className="flex items-start gap-2 border-t border-[#EFEAE0] bg-[#FAF8F5] p-3 text-[11px] text-[#637568]"><Clipboard className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9A6A32]" /><span>Guía: original y duplicado acompañan al camionero; el triplicado queda en el talonario. Remito: original y duplicado salen; el triplicado queda en la garita. Al volver, cargá el peso en toneladas para cerrar el viaje.</span></div>
+    </section>
+
+    {trips.length > 0 && <div className="flex items-center gap-2 text-[11px] text-[#7A8E7E]"><CalendarDays className="h-3.5 w-3.5" />{trips.length} viajes registrados</div>}
+  </div>;
+};
+
+const inputClass = 'w-full rounded border border-[#DCD4C0] bg-[#FAF8F5] px-3 py-2 text-sm text-[#18332F] outline-none focus:border-[#0F766E]';
+
+const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => <label className="block min-w-0"><span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#637568]">{label}</span>{children}</label>;
+const Info: React.FC<{ label: string; value: string }> = ({ label, value }) => <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-wide text-[#7A8E7E]">{label}</p><p className="mt-0.5 truncate text-xs font-medium text-[#263B32]" title={value}>{value || '—'}</p></div>;

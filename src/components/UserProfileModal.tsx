@@ -4,6 +4,7 @@ import { UserRoleBadge, AvatarRolePin } from './UserRoleBadge';
 import {
   X,
   ShieldCheck,
+  Shield,
   Landmark,
   Award,
   Wrench,
@@ -37,10 +38,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   if (!isOpen) return null;
 
   const isAdmin = isUserAdmin(user);
+  const isStaff = user.role === 'staff';
   const isIntendente = isUserIntendente(user);
   const isFid = isUserFiduciante(user);
   const isLeader = isUserCabezaDeEquipo(user);
-  const privileged = hasPrivilegedAccess(user);
+  const privileged = hasPrivilegedAccess(user) || isStaff;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
@@ -66,9 +68,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </h3>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="text-xs text-[#D7CFBA]">{user.partName}</span>
-                <span className="text-[10px] text-[#A68853] font-mono">
+                {!isStaff && <span className="text-[10px] text-[#A68853] font-mono">
                   {(user.sharePercentage ?? 6.25).toFixed(4)}% de Acciones
-                </span>
+                </span>}
               </div>
             </div>
           </div>
@@ -116,6 +118,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   <span className="text-teal-800 text-[11px]">
                     Único rol con control integral: Consola General, Stock, Novedades y Daños, Caseros, Mantenimiento, Padrón y Ajustes del Fideicomiso.
                   </span>
+                </div>
+              </div>
+            )}
+
+            {isStaff && (
+              <div className="p-3 bg-teal-50 border border-teal-200 rounded-xs flex items-start gap-2.5">
+                <Shield className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
+                <div className="leading-snug">
+                  <strong className="text-teal-950 block text-[11px]">Personal administrativo</strong>
+                  <span className="text-teal-800 text-[11px]">Acceso por sección asignado desde el alta o la Central de Permisos. No tiene participación societaria ni cupo de estadía.</span>
                 </div>
               </div>
             )}

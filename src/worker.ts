@@ -1002,6 +1002,118 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     }
   }
 
+  // 11. Forestry truck dispatch cycle. Documents stay in R2; only their URLs
+  // and the guide/remito/weight fields are stored in D1.
+  if (pathname === '/api/forestry/trips' && (method === 'GET' || method === 'POST')) {
+    try {
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS forestry_trips (
+          id TEXT PRIMARY KEY,
+          status TEXT NOT NULL DEFAULT 'salida',
+          departure_date TEXT NOT NULL,
+          guide_number TEXT NOT NULL,
+          guide_reference_series TEXT NOT NULL DEFAULT '',
+          guide_reference_number TEXT NOT NULL DEFAULT '',
+          remito_number TEXT NOT NULL,
+          invoice_number TEXT NOT NULL DEFAULT '',
+          driver_name TEXT NOT NULL,
+          driver_dni TEXT NOT NULL DEFAULT '',
+          vehicle_owner TEXT NOT NULL DEFAULT '',
+          plate TEXT NOT NULL,
+          origin TEXT NOT NULL DEFAULT '',
+          locality TEXT NOT NULL DEFAULT '',
+          department TEXT NOT NULL DEFAULT '',
+          destination TEXT NOT NULL,
+          consignee TEXT NOT NULL DEFAULT '',
+          domicile TEXT NOT NULL DEFAULT '',
+          forest_class TEXT NOT NULL DEFAULT '',
+          species TEXT NOT NULL,
+          volume_m3 REAL NOT NULL,
+          notes TEXT NOT NULL DEFAULT '',
+          guide_image_url TEXT NOT NULL DEFAULT '',
+          remito_image_url TEXT NOT NULL DEFAULT '',
+          return_date TEXT NOT NULL DEFAULT '',
+          weight_tons REAL,
+          created_by TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `).run();
+
+      if (method === 'GET') {
+        const rows = await env.DB.prepare('SELECT * FROM forestry_trips ORDER BY departure_date DESC, created_at DESC;').all<Record<string, any>>();
+        const trips = (rows.results || []).map((row) => ({
+          id: row.id,
+          status: row.status || 'salida',
+          departureDate: row.departure_date || '',
+          guideNumber: row.guide_number || '',
+          guideReferenceSeries: row.guide_reference_series || '',
+          guideReferenceNumber: row.guide_reference_number || '',
+          remitoNumber: row.remito_number || '',
+          invoiceNumber: row.invoice_number || '',
+          driverName: row.driver_name || '',
+          driverDni: row.driver_dni || '',
+          vehicleOwner: row.vehicle_owner || '',
+          plate: row.plate || '',
+          origin: row.origin || '',
+          locality: row.locality || '',
+          department: row.department || '',
+          destination: row.destination || '',
+          consignee: row.consignee || '',
+          domicile: row.domicile || '',
+          forestClass: row.forest_class || '',
+          species: row.species || '',
+          volumeM3: Number(row.volume_m3 || 0),
+          notes: row.notes || '',
+          guideImageUrl: row.guide_image_url || '',
+          remitoImageUrl: row.remito_image_url || '',
+          returnDate: row.return_date || '',
+          weightTons: row.weight_tons === null || row.weight_tons === undefined ? null : Number(row.weight_tons),
+          createdBy: row.created_by || '',
+          createdAt: row.created_at || '',
+          updatedAt: row.updated_at || '',
+        }));
+        return jsonResponse({ success: true, trips }, 200, corsHeaders);
+      }
+
+      const trip = (await request.json()) as Record<string, any>;
+      const volumeM3 = Number(trip.volumeM3);
+      const weightTons = trip.weightTons === null || trip.weightTons === '' || trip.weightTons === undefined ? null : Number(trip.weightTons);
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(trip.departureDate || ''));
+      if (!trip.id || !validDate || !trip.guideNumber || !trip.remitoNumber || !trip.driverName || !trip.plate || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
+        return jsonResponse({ success: false, error: 'Faltan datos obligatorios de la salida o el volumen no es válido.' }, 400, corsHeaders);
+      }
+      if (!['salida', 'cerrado'].includes(String(trip.status || 'salida')) || (trip.status === 'cerrado' && (!/^\d{4}-\d{2}-\d{2}$/.test(String(trip.returnDate || '')) || !Number.isFinite(weightTons) || Number(weightTons) <= 0))) {
+        return jsonResponse({ success: false, error: 'Para cerrar el viaje se requiere fecha de regreso y peso en toneladas.' }, 400, corsHeaders);
+      }
+
+      const updatedAt = new Date().toISOString();
+      const values = [
+        String(trip.id), trip.status === 'cerrado' ? 'cerrado' : 'salida', String(trip.departureDate), String(trip.guideNumber),
+        String(trip.guideReferenceSeries || ''), String(trip.guideReferenceNumber || ''), String(trip.remitoNumber), String(trip.invoiceNumber || ''),
+        String(trip.driverName), String(trip.driverDni || ''), String(trip.vehicleOwner || ''), String(trip.plate).toUpperCase(),
+        String(trip.origin || ''), String(trip.locality || ''), String(trip.department || ''), String(trip.destination), String(trip.consignee || ''),
+        String(trip.domicile || ''), String(trip.forestClass || ''), String(trip.species), volumeM3, String(trip.notes || ''),
+        String(trip.guideImageUrl || ''), String(trip.remitoImageUrl || ''), String(trip.returnDate || ''), weightTons,
+        String(trip.createdBy || ''), String(trip.createdAt || updatedAt), updatedAt,
+      ];
+      await env.DB.prepare(`
+        INSERT INTO forestry_trips (
+          id, status, departure_date, guide_number, guide_reference_series, guide_reference_number,
+          remito_number, invoice_number, driver_name, driver_dni, vehicle_owner, plate, origin,
+          locality, department, destination, consignee, domicile, forest_class, species, volume_m3,
+          notes, guide_image_url, remito_image_url, return_date, weight_tons, created_by, created_at, updated_at
+        ) VALUES (${Array(29).fill('?').join(', ')})
+        ON CONFLICT(id) DO UPDATE SET
+          status=excluded.status, return_date=excluded.return_date, weight_tons=excluded.weight_tons,
+          updated_at=excluded.updated_at;
+      `).bind(...values).run();
+      return jsonResponse({ success: true, trip: { ...trip, status: trip.status === 'cerrado' ? 'cerrado' : 'salida', volumeM3, weightTons, updatedAt } }, 200, corsHeaders);
+    } catch (err: any) {
+      return jsonResponse({ success: false, error: err?.message || 'No se pudo guardar el viaje forestal.' }, 500, corsHeaders);
+    }
+  }
+
   // 12. R2 file storage. The files never go to localStorage or D1: only their
   // small record is saved in the central database and the binary stays in R2.
   if (pathname === '/api/r2/upload' && method === 'POST') {

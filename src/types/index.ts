@@ -1,4 +1,4 @@
-export type UserRole = 'owner' | 'admin' | 'fiduciante' | 'intendente';
+export type UserRole = 'owner' | 'admin' | 'fiduciante' | 'intendente' | 'staff';
 
 /** Módulos administrables desde la Central de Permisos. */
 export type AppModuleId =
@@ -85,6 +85,9 @@ const intendantModuleAccess: Record<AppModuleId, ModuleAccessLevel> = Object.key
 export const getDefaultModuleAccess = (user?: User | null, module?: AppModuleId): ModuleAccessLevel => {
   if (!user || !module || user.active === false) return 'none';
   if (isUserIntendente(user)) return intendantModuleAccess[module];
+  // El personal administrativo parte sin accesos; cada módulo se habilita desde
+  // el alta o la Central de Permisos.
+  if (user.role === 'staff') return 'none';
   if (isUserAdmin(user)) return financialAdminModuleAccess[module];
   if (isUserFiduciante(user)) return ({ ...ownerModuleAccess, actas: 'view', gastos: 'view' } as Record<AppModuleId, ModuleAccessLevel>)[module];
   if (isUserCabezaDeEquipo(user)) return ({ ...ownerModuleAccess, gastos: 'write', actas: 'view' } as Record<AppModuleId, ModuleAccessLevel>)[module];

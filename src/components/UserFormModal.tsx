@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, UserRole } from '../types';
+import { AppModuleId, ModuleAccessLevel, ModuleAccessMap, User, UserRole } from '../types';
 import { CustomDialogModal } from './CustomDialogModal';
 import {
   Users,
@@ -39,8 +39,27 @@ interface UserFormModalProps {
     role?: UserRole;
     isCabezaDeEquipo?: boolean;
     isFiduciante?: boolean;
+    moduleAccess?: ModuleAccessMap;
   }) => Promise<boolean>;
 }
+
+const STAFF_MODULES: Array<{ id: AppModuleId; label: string; group: string }> = [
+  { id: 'dashboard', label: 'Inicio', group: 'General' },
+  { id: 'calendar', label: 'Calendario', group: 'General' },
+  { id: 'my-bookings', label: 'Mis estadías', group: 'Reservas' },
+  { id: 'reservations', label: 'Reservas generales', group: 'Reservas' },
+  { id: 'gastos', label: 'Gastos', group: 'Finanzas' },
+  { id: 'ingresos', label: 'Ingresos', group: 'Finanzas' },
+  { id: 'cobranzas', label: 'Cobranzas', group: 'Finanzas' },
+  { id: 'cashflow', label: 'Caja y cuentas', group: 'Finanzas' },
+  { id: 'fuel', label: 'Combustible', group: 'Finanzas' },
+  { id: 'forestry', label: 'Forestal', group: 'Operación' },
+  { id: 'inventory', label: 'Stock general', group: 'Operación' },
+  { id: 'incidents', label: 'Novedades', group: 'Operación' },
+  { id: 'actas', label: 'Actas', group: 'Institucional' },
+  { id: 'guide', label: 'Reglamento', group: 'Institucional' },
+  { id: 'settings', label: 'Ajustes', group: 'Sistema' },
+];
 
 // Preset color options for new Cabezas
 const PRESET_COLORS = [
@@ -108,6 +127,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
   const [sharePercentage, setSharePercentage] = useState<number | string>(6.25);
   const [customCabezaNumber, setCustomCabezaNumber] = useState<number | string>(1);
   const [role, setRole] = useState<UserRole>('owner');
+  const [staffModuleAccess, setStaffModuleAccess] = useState<ModuleAccessMap>({});
   const [isCabezaDeEquipo, setIsCabezaDeEquipo] = useState<boolean>(false);
   const [isFiduciante, setIsFiduciante] = useState<boolean>(false);
   const [dialog, setDialog] = useState<{
@@ -162,6 +182,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       );
 
       setRole(editingUser.role || 'owner');
+      setStaffModuleAccess({ ...(editingUser.moduleAccess || {}) });
       setIsCabezaDeEquipo(Boolean(editingUser.isCabezaDeEquipo));
       setIsFiduciante(Boolean(editingUser.isFiduciante || editingUser.role === 'fiduciante'));
 
@@ -202,6 +223,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       setPassword(generateRandomPassword());
       setAnnualQuotaDays(30);
       setRole('owner');
+      setStaffModuleAccess({});
       setIsCabezaDeEquipo(false);
       setIsFiduciante(false);
       setIndependentColor('#475569');
@@ -287,15 +309,16 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       name: name.trim(),
       email: email.trim().toLowerCase(),
       phone: phone.trim(),
-      partName: effectivePartName,
-      cabezaNumber: effectiveCabezaNumber,
-      annualQuotaDays: parsedQuota,
-      sharePercentage: parsedShare,
-      color: effectiveColor,
+      partName: role === 'staff' ? 'Administrativo' : effectivePartName,
+      cabezaNumber: role === 'staff' ? 0 : effectiveCabezaNumber,
+      annualQuotaDays: role === 'staff' ? 0 : parsedQuota,
+      sharePercentage: role === 'staff' ? 0 : parsedShare,
+      color: role === 'staff' ? '#0F766E' : effectiveColor,
       password: password.trim().toUpperCase() || generateRandomPassword(),
       role,
-      isCabezaDeEquipo,
-      isFiduciante,
+      isCabezaDeEquipo: role === 'staff' ? false : isCabezaDeEquipo,
+      isFiduciante: role === 'staff' ? false : isFiduciante,
+      moduleAccess: role === 'staff' ? staffModuleAccess : undefined,
     });
 
     if (!saved) {
@@ -325,12 +348,12 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                 className="text-base font-bold tracking-wide"
                 style={{ fontFamily: "'Cinzel', 'Playfair Display', serif" }}
               >
-                {editingUser ? 'Modificar Ficha de Copropietario' : 'Alta de Nuevo Copropietario'}
+                {editingUser ? 'Modificar ficha de usuario' : 'Alta de usuario'}
               </h3>
               <p className="text-[11px] text-[#C9D6CC]">
                 {editingUser
                   ? `Editando registro de ${editingUser.name}`
-                  : 'Asigne a una Cabeza existente o cree una nueva parte indivisa'}
+                  : 'Cargue un copropietario o configure un acceso administrativo'}
               </p>
             </div>
           </div>
@@ -347,7 +370,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
           {/* Section 1: Datos Personales */}
           <div className="space-y-3">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#163323] pb-1.5 border-b border-[#EFEAE0] flex items-center gap-1.5">
-              <span>1. Identificación del Copropietario</span>
+              <span>1. Identificación del usuario</span>
             </h4>
 
             <div>
@@ -395,7 +418,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
           </div>
 
           {/* Section 2: Cabeza / Grupo Assignment */}
-          <div className="space-y-3 pt-2">
+          {role !== 'staff' && <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between pb-1.5 border-b border-[#EFEAE0]">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#163323] flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-[#BFA270]" />
@@ -688,17 +711,17 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Section 3: Quota & Credentials */}
           <div className="space-y-3 pt-2">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#163323] pb-1.5 border-b border-[#EFEAE0] flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 text-[#BFA270]" />
-              <span>3. Cupo de Estadía y Contraseña de Acceso</span>
+              <span>3. {role === 'staff' ? 'Contraseña de acceso' : 'Cupo de estadía y contraseña de acceso'}</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+              {role !== 'staff' && <div>
                 <label className="block font-semibold uppercase text-[#35483A] mb-1">
                   Cupo Anual Asignado (Días)
                 </label>
@@ -734,9 +757,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                     30 días (Estándar)
                   </button>
                 </div>
-              </div>
+              </div>}
 
-              <div>
+              <div className={role === 'staff' ? 'sm:col-span-2' : ''}>
                 <label className="block font-semibold uppercase text-[#35483A] mb-1">
                   Contraseña de Acceso (6 Caracteres)
                 </label>
@@ -763,7 +786,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
           </div>
 
           {/* Section 4: % Acciones / Aporte para División de Gastos y Cobros */}
-          <div className="space-y-3 pt-2 bg-[#FAF8F5] p-3 border border-[#E3DFC8]">
+          {role !== 'staff' && <div className="space-y-3 pt-2 bg-[#FAF8F5] p-3 border border-[#E3DFC8]">
             <div className="flex items-center justify-between pb-1.5 border-b border-[#E8E2D2]">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#163323] flex items-center gap-1.5">
                 <span className="w-4 h-4 rounded-full bg-[#1B3B2B] text-[#FAF8F5] flex items-center justify-center text-[10px] font-bold">%</span>
@@ -843,13 +866,13 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                 </div>
               </div>
             </div>
-          </div>
+          </div>}
 
           {/* Section 5: Rol Societario & Privilegios Especiales */}
           <div className="space-y-3 pt-2">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#163323] pb-1.5 border-b border-[#EFEAE0] flex items-center justify-between">
-              <span>5. Rol Societario, Liderazgo & Privilegios Especiales</span>
-              <span className="text-[10px] font-normal text-[#8C7A53]">3 Figuras Clave + Copropietarios</span>
+              <span>5. {role === 'staff' ? 'Rol y accesos administrativos' : 'Rol societario, liderazgo y privilegios'}</span>
+              <span className="text-[10px] font-normal text-[#8C7A53]">Roles del sistema</span>
             </h4>
 
             <div className="space-y-3 bg-[#FAF8F5] p-3.5 border border-[#DCD4C0]">
@@ -859,6 +882,23 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
 
               {/* 4 Interactive Visual Role Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div
+                  onClick={() => {
+                    setRole('staff');
+                    setIsCabezaDeEquipo(false);
+                    setIsFiduciante(false);
+                  }}
+                  className={`p-3 border cursor-pointer transition-all flex flex-col justify-between ${role === 'staff' ? 'bg-[#0F766E] text-white border-[#5EEAD4] shadow-sm ring-1 ring-[#5EEAD4]' : 'bg-white text-[#163323] border-[#DCD4C0] hover:border-[#0F766E]'}`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className={`p-1 rounded-xs ${role === 'staff' ? 'bg-white/15 text-[#99F6E4]' : 'bg-[#0F766E]/10 text-[#0F766E]'}`}><Shield className="w-4 h-4" /></span>
+                      <strong className="text-xs font-bold uppercase tracking-wide">Administrativo</strong>
+                    </div>
+                    {role === 'staff' && <span className="text-[9px] font-mono font-bold bg-[#5EEAD4] text-[#0F766E] px-1.5 py-0.5">ACTIVO</span>}
+                  </div>
+                  <p className={`text-[11px] leading-relaxed ${role === 'staff' ? 'text-teal-50' : 'text-[#637568]'}`}>Acceso limitado a las secciones que seleccione abajo. No tiene cupo ni participación societaria.</p>
+                </div>
                 {/* 1. Administrador */}
                 <div
                   onClick={() => {
@@ -985,8 +1025,40 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                 </div>
               </div>
 
+              {role === 'staff' && (
+                <div className="space-y-3 pt-3 border-t border-[#EFEAE0]">
+                  <div>
+                    <h5 className="text-xs font-bold text-[#163323]">Permisos por sección</h5>
+                    <p className="text-[11px] text-[#637568] mt-1">Elegí si puede entrar solo para consultar o también cargar y modificar. Las secciones sin acceso no aparecen en su menú.</p>
+                  </div>
+                  <div className="space-y-3">
+                    {Array.from(new Set(STAFF_MODULES.map((module) => module.group))).map((group) => (
+                      <div key={group} className="bg-white border border-[#DCD4C0]">
+                        <div className="px-3 py-2 bg-[#F4EFE6] text-[10px] font-bold uppercase tracking-wider text-[#56685B]">{group}</div>
+                        <div className="divide-y divide-[#EFEAE0]">
+                          {STAFF_MODULES.filter((module) => module.group === group).map((module) => (
+                            <label key={module.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                              <span className="text-xs font-medium text-[#263B32]">{module.label}</span>
+                              <select
+                                value={staffModuleAccess[module.id] || 'none'}
+                                onChange={(event) => setStaffModuleAccess((current) => ({ ...current, [module.id]: event.target.value as ModuleAccessLevel }))}
+                                className="w-36 p-1.5 bg-[#FAF8F5] border border-[#DCD4C0] text-xs text-[#163323]"
+                              >
+                                <option value="none">Sin acceso</option>
+                                <option value="view">Solo ver</option>
+                                <option value="write">Ver y modificar</option>
+                              </select>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Designation Checkboxes */}
-              <div className="space-y-2 pt-2 border-t border-[#EFEAE0]">
+              {role !== 'staff' && <div className="space-y-2 pt-2 border-t border-[#EFEAE0]">
                 {cabezaMode !== 'none' ? (
                   <label className="flex items-start gap-2.5 p-2 bg-white border border-[#DDD5BF] hover:border-[#F59E0B] cursor-pointer transition-colors">
                     <input
@@ -1034,7 +1106,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
                     </span>
                   </div>
                 </label>
-              </div>
+              </div>}
             </div>
           </div>
 

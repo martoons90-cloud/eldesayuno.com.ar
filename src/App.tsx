@@ -20,7 +20,7 @@ import { CobranzasView } from './components/CobranzasView';
 import { ExpensesView } from './components/ExpensesView';
 import { IncomeView } from './components/IncomeView';
 import { FuelAccountView } from './components/FuelAccountView';
-import { ForestryMapView } from './components/ForestryMapView';
+import { ForestryDispatchView } from './components/ForestryDispatchView';
 import { CashFlowView } from './components/CashFlowView';
 import { ActasView } from './components/ActasView';
 import { AdminPanel, AdminSectionType } from './components/AdminPanel';
@@ -586,7 +586,7 @@ export default function App() {
         )}
 
         {activeTab === 'forestry' && canViewModule(currentUser, 'forestry') && adminViewMode !== 'owner' && (
-          <ForestryMapView onGoToIncome={() => setActiveTab('ingresos')} canManage={canWriteModule(currentUser, 'forestry')} />
+          <ForestryDispatchView currentUser={currentUser} canManage={canWriteModule(currentUser, 'forestry')} />
         )}
 
         {/* 6. COBRANZAS & EXPENSAS (ADMINISTRADOR & INTENDENTE WRITE; OTHERS READ/PAY) */}

@@ -18,9 +18,6 @@ export default defineConfig(() => {
       'import.meta.env.VITE_CLOUDFLARE_DATABASE_ID': JSON.stringify(
         process.env.VITE_CLOUDFLARE_DATABASE_ID || process.env.CLOUDFLARE_DATABASE_ID || 'f0474948-373a-4522-833b-36eb13858100'
       ),
-      'import.meta.env.VITE_CLOUDFLARE_API_TOKEN': JSON.stringify(
-        process.env.VITE_CLOUDFLARE_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN || 'cfat_eAr1X7lzTtl0Mbov4nGM0l1F8BCW61SrNWNQqEVA34a6cee2'
-      ),
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

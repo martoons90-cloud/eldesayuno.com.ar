@@ -16,6 +16,7 @@ export const UserRoleBadge: React.FC<UserRoleBadgeProps> = ({
   className = '',
 }) => {
   const isAdmin = isUserAdmin(user);
+  const isStaff = user.role === 'staff';
   const isIntendente = isUserIntendente(user);
   const isFid = isUserFiduciante(user);
   const isLeader = isUserCabezaDeEquipo(user);
@@ -35,6 +36,15 @@ export const UserRoleBadge: React.FC<UserRoleBadgeProps> = ({
   };
 
   const badges = [];
+
+  if (isStaff) {
+    badges.push(
+      <span key="staff" className={`inline-flex items-center gap-1 font-bold uppercase tracking-wider rounded-2xs bg-[#0F766E] text-white border border-[#5EEAD4] ${textSizes[size]}`} title="Usuario administrativo con acceso limitado a las secciones asignadas.">
+        <Shield className={`${iconSizes[size]} text-[#99F6E4] shrink-0`} />
+        <span>Administrativo</span>
+      </span>
+    );
+  }
 
   // 1. Administrador (Poder en Gastos, Cobranzas, Caja y Cuentas)
   if (isAdmin) {
@@ -114,11 +124,12 @@ export const UserRoleBadge: React.FC<UserRoleBadgeProps> = ({
 // Avatar Badge Adornment (Small pin overlay for avatars)
 export const AvatarRolePin: React.FC<{ user: User; size?: 'sm' | 'md' }> = ({ user, size = 'sm' }) => {
   const isAdmin = isUserAdmin(user);
+  const isStaff = user.role === 'staff';
   const isIntendente = isUserIntendente(user);
   const isFid = isUserFiduciante(user);
   const isLeader = isUserCabezaDeEquipo(user);
 
-  if (!isAdmin && !isIntendente && !isFid && !isLeader) return null;
+  if (!isAdmin && !isStaff && !isIntendente && !isFid && !isLeader) return null;
 
   const pinSize = size === 'sm' ? 'w-3.5 h-3.5 -bottom-0.5 -right-0.5 text-[8px]' : 'w-4 h-4 -bottom-1 -right-1 text-[9px]';
 
@@ -129,6 +140,14 @@ export const AvatarRolePin: React.FC<{ user: User; size?: 'sm' | 'md' }> = ({ us
         title="Administrador General"
       >
         <ShieldCheck className="w-2.5 h-2.5" />
+      </span>
+    );
+  }
+
+  if (isStaff) {
+    return (
+      <span className={`absolute ${pinSize} rounded-full bg-[#0F766E] border border-[#5EEAD4] text-white flex items-center justify-center shadow-xs`} title="Usuario administrativo">
+        <Shield className="w-2.5 h-2.5" />
       </span>
     );
   }

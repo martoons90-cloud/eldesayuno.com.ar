@@ -854,7 +854,7 @@ let memoryServerState: Record<string, any> | null = null;
 
 const EMPTY_SERVER_STATE = () => ({
   users: [], bookings: [], blocks: [], settings: {}, rules: [], contacts: [], documents: [],
-  inventory: [], incidents: [], notifications: [], fees: [], expenses: [], cashFlow: [], forestryLots: [],
+  inventory: [], incidents: [], notifications: [], fees: [], expenses: [], cashFlow: [], forestryLots: [], forestryTrips: [],
 });
 
 function loadServerState(forceDisk = false): Record<string, any> {
@@ -3025,6 +3025,40 @@ app.delete('/api/cash-flow/:id', async (req, res) => {
 // -------------------------------------------------------------
 // CONTROL FORESTAL - LOTES Y EXTRACCIÓN (PERSISTENCIA Y SYNC)
 // -------------------------------------------------------------
+app.get('/api/forestry/trips', (_req, res) => {
+  try {
+    const state = loadServerState();
+    const trips = [...(state.forestryTrips || [])].sort((a: any, b: any) => `${b.departureDate || ''}${b.createdAt || ''}`.localeCompare(`${a.departureDate || ''}${a.createdAt || ''}`));
+    return res.json({ success: true, trips });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Error cargando los viajes forestales' });
+  }
+});
+
+app.post('/api/forestry/trips', (req, res) => {
+  try {
+    const trip = req.body || {};
+    const volumeM3 = Number(trip.volumeM3);
+    const weightTons = trip.weightTons === null || trip.weightTons === '' || trip.weightTons === undefined ? null : Number(trip.weightTons);
+    if (!trip.id || !/^\d{4}-\d{2}-\d{2}$/.test(String(trip.departureDate || '')) || !trip.guideNumber || !trip.remitoNumber || !trip.driverName || !trip.plate || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
+      return res.status(400).json({ success: false, error: 'Faltan datos obligatorios de la salida o el volumen no es válido.' });
+    }
+    if (trip.status === 'cerrado' && (!/^\d{4}-\d{2}-\d{2}$/.test(String(trip.returnDate || '')) || !Number.isFinite(weightTons) || Number(weightTons) <= 0)) {
+      return res.status(400).json({ success: false, error: 'Para cerrar el viaje se requiere fecha de regreso y peso en toneladas.' });
+    }
+    const state = loadServerState();
+    if (!Array.isArray(state.forestryTrips)) state.forestryTrips = [];
+    const index = state.forestryTrips.findIndex((item: any) => item.id === trip.id);
+    const savedTrip = { ...(index >= 0 ? state.forestryTrips[index] : {}), ...trip, volumeM3, weightTons, updatedAt: new Date().toISOString() };
+    if (index >= 0) state.forestryTrips[index] = savedTrip;
+    else state.forestryTrips.unshift(savedTrip);
+    saveServerState(state);
+    return res.json({ success: true, trip: savedTrip });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Error guardando el viaje forestal' });
+  }
+});
+
 app.get('/api/forestry/lots', (_req, res) => {
   try {
     const state = loadServerState();
