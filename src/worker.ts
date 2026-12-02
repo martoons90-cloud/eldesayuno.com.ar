@@ -1013,32 +1013,54 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
           name TEXT NOT NULL,
           dni TEXT NOT NULL DEFAULT '',
           domicile TEXT NOT NULL DEFAULT '',
+          vehicle_type TEXT NOT NULL DEFAULT '',
+          vehicle_model TEXT NOT NULL DEFAULT '',
+          plate TEXT NOT NULL DEFAULT '',
           created_by TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL
         );
       `).run();
 
+      const catalogColumns = await env.DB.prepare('PRAGMA table_info(forestry_catalog);').all<{ name: string }>();
+      const existingCatalogColumns = new Set((catalogColumns.results || []).map((column) => column.name));
+      for (const [column, definition] of [['vehicle_type', "TEXT NOT NULL DEFAULT ''"], ['vehicle_model', "TEXT NOT NULL DEFAULT ''"], ['plate', "TEXT NOT NULL DEFAULT ''"]] as const) {
+        if (!existingCatalogColumns.has(column)) await env.DB.prepare(`ALTER TABLE forestry_catalog ADD COLUMN ${column} ${definition};`).run();
+      }
+
+      const toEntry = (row: Record<string, any>) => ({
+        id: row.id,
+        kind: row.kind,
+        name: row.name || '',
+        dni: row.dni || '',
+        domicile: row.domicile || '',
+        vehicleType: row.vehicle_type || '',
+        vehicleModel: row.vehicle_model || '',
+        plate: row.plate || '',
+      });
+
       if (method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM forestry_catalog ORDER BY name COLLATE NOCASE;').all<Record<string, any>>();
-        const entries = (rows.results || []).map((row) => ({
-          id: row.id,
-          kind: row.kind,
-          name: row.name || '',
-          dni: row.dni || '',
-          domicile: row.domicile || '',
-        }));
+        const entries = (rows.results || []).map(toEntry);
         return jsonResponse({ success: true, entries }, 200, corsHeaders);
       }
 
       const body = (await request.json()) as Record<string, any>;
       const kind = String(body.kind || '');
-      const name = String(body.name || '').trim();
-      if (!['driver', 'consignee', 'transport'].includes(kind) || !name) {
-        return jsonResponse({ success: false, error: 'Indicá el tipo y el nombre para darlo de alta.' }, 400, corsHeaders);
+      const plate = kind === 'vehicle' ? String(body.plate || body.name || '').trim().toUpperCase() : '';
+      const name = kind === 'vehicle' ? plate : String(body.name || '').trim();
+      const vehicleType = String(body.vehicleType || '').trim();
+      const vehicleModel = String(body.vehicleModel || '').trim();
+      if (!['driver', 'consignee', 'vehicle'].includes(kind) || !name) {
+        return jsonResponse({ success: false, error: 'Indicá los datos requeridos para dar de alta.' }, 400, corsHeaders);
       }
-      const existing = await env.DB.prepare('SELECT * FROM forestry_catalog WHERE kind = ? AND name = ? COLLATE NOCASE LIMIT 1;').bind(kind, name).first<Record<string, any>>();
+      if (kind === 'vehicle' && (!vehicleType || !vehicleModel)) {
+        return jsonResponse({ success: false, error: 'Completá tipo, modelo y patente del vehículo.' }, 400, corsHeaders);
+      }
+      const existing = kind === 'vehicle'
+        ? await env.DB.prepare("SELECT * FROM forestry_catalog WHERE kind = 'vehicle' AND UPPER(REPLACE(REPLACE(plate, ' ', ''), '-', '')) = ? LIMIT 1;").bind(plate.replace(/[ -]/g, '')).first<Record<string, any>>()
+        : await env.DB.prepare('SELECT * FROM forestry_catalog WHERE kind = ? AND name = ? COLLATE NOCASE LIMIT 1;').bind(kind, name).first<Record<string, any>>();
       if (existing) {
-        return jsonResponse({ success: true, existing: true, entry: { id: existing.id, kind: existing.kind, name: existing.name, dni: existing.dni || '', domicile: existing.domicile || '' } }, 200, corsHeaders);
+        return jsonResponse({ success: true, existing: true, entry: toEntry(existing) }, 200, corsHeaders);
       }
       const entry = {
         id: `forestry-${kind}-${crypto.randomUUID()}`,
@@ -1046,9 +1068,12 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         name,
         dni: String(body.dni || '').trim(),
         domicile: String(body.domicile || '').trim(),
+        vehicleType,
+        vehicleModel,
+        plate,
       };
-      await env.DB.prepare('INSERT INTO forestry_catalog (id, kind, name, dni, domicile, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?);')
-        .bind(entry.id, entry.kind, entry.name, entry.dni, entry.domicile, String(body.createdBy || ''), new Date().toISOString()).run();
+      await env.DB.prepare('INSERT INTO forestry_catalog (id, kind, name, dni, domicile, vehicle_type, vehicle_model, plate, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);')
+        .bind(entry.id, entry.kind, entry.name, entry.dni, entry.domicile, entry.vehicleType, entry.vehicleModel, entry.plate, String(body.createdBy || ''), new Date().toISOString()).run();
       return jsonResponse({ success: true, entry }, 201, corsHeaders);
     } catch (err: any) {
       return jsonResponse({ success: false, error: err?.message || 'No se pudo guardar el dato del padrón forestal.' }, 500, corsHeaders);
@@ -1070,6 +1095,8 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
           driver_name TEXT NOT NULL,
           driver_dni TEXT NOT NULL DEFAULT '',
           vehicle_owner TEXT NOT NULL DEFAULT '',
+          vehicle_type TEXT NOT NULL DEFAULT '',
+          vehicle_model TEXT NOT NULL DEFAULT '',
           plate TEXT NOT NULL,
           origin TEXT NOT NULL DEFAULT '',
           locality TEXT NOT NULL DEFAULT '',
@@ -1091,6 +1118,12 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
         );
       `).run();
 
+      const tripColumns = await env.DB.prepare('PRAGMA table_info(forestry_trips);').all<{ name: string }>();
+      const existingTripColumns = new Set((tripColumns.results || []).map((column) => column.name));
+      for (const column of ['vehicle_type', 'vehicle_model'] as const) {
+        if (!existingTripColumns.has(column)) await env.DB.prepare(`ALTER TABLE forestry_trips ADD COLUMN ${column} TEXT NOT NULL DEFAULT '';`).run();
+      }
+
       if (method === 'GET') {
         const rows = await env.DB.prepare('SELECT * FROM forestry_trips ORDER BY departure_date DESC, created_at DESC;').all<Record<string, any>>();
         const trips = (rows.results || []).map((row) => ({
@@ -1105,6 +1138,8 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
           driverName: row.driver_name || '',
           driverDni: row.driver_dni || '',
           vehicleOwner: row.vehicle_owner || '',
+          vehicleType: row.vehicle_type || '',
+          vehicleModel: row.vehicle_model || '',
           plate: row.plate || '',
           origin: row.origin || '',
           locality: row.locality || '',
@@ -1142,7 +1177,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       const values = [
         String(trip.id), trip.status === 'cerrado' ? 'cerrado' : 'salida', String(trip.departureDate), String(trip.guideNumber),
         String(trip.guideReferenceSeries || ''), String(trip.guideReferenceNumber || ''), String(trip.remitoNumber), String(trip.invoiceNumber || ''),
-        String(trip.driverName), String(trip.driverDni || ''), String(trip.vehicleOwner || ''), String(trip.plate).toUpperCase(),
+        String(trip.driverName), String(trip.driverDni || ''), String(trip.vehicleOwner || ''), String(trip.vehicleType || ''), String(trip.vehicleModel || ''), String(trip.plate).toUpperCase(),
         String(trip.origin || ''), String(trip.locality || ''), String(trip.department || ''), String(trip.destination), String(trip.consignee || ''),
         String(trip.domicile || ''), String(trip.forestClass || ''), String(trip.species), volumeM3, String(trip.notes || ''),
         String(trip.guideImageUrl || ''), String(trip.remitoImageUrl || ''), String(trip.returnDate || ''), weightTons,
@@ -1151,10 +1186,10 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       await env.DB.prepare(`
         INSERT INTO forestry_trips (
           id, status, departure_date, guide_number, guide_reference_series, guide_reference_number,
-          remito_number, invoice_number, driver_name, driver_dni, vehicle_owner, plate, origin,
+          remito_number, invoice_number, driver_name, driver_dni, vehicle_owner, vehicle_type, vehicle_model, plate, origin,
           locality, department, destination, consignee, domicile, forest_class, species, volume_m3,
           notes, guide_image_url, remito_image_url, return_date, weight_tons, created_by, created_at, updated_at
-        ) VALUES (${Array(29).fill('?').join(', ')})
+        ) VALUES (${Array(31).fill('?').join(', ')})
         ON CONFLICT(id) DO UPDATE SET
           status=excluded.status, return_date=excluded.return_date, weight_tons=excluded.weight_tons,
           updated_at=excluded.updated_at;

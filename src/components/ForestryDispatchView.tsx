@@ -19,6 +19,8 @@ interface ForestryTrip {
   driverName: string;
   driverDni: string;
   vehicleOwner: string;
+  vehicleType: string;
+  vehicleModel: string;
   plate: string;
   origin: string;
   locality: string;
@@ -49,6 +51,8 @@ interface TripForm {
   driverName: string;
   driverDni: string;
   vehicleOwner: string;
+  vehicleType: string;
+  vehicleModel: string;
   plate: string;
   origin: string;
   locality: string;
@@ -63,8 +67,9 @@ interface TripForm {
 }
 
 type PhotoKind = 'guide' | 'remito';
-type CatalogKind = 'driver' | 'consignee' | 'transport';
-interface ForestryCatalogEntry { id: string; kind: CatalogKind; name: string; dni: string; domicile: string }
+type CatalogKind = 'driver' | 'consignee' | 'transport' | 'vehicle';
+type CatalogFormKind = Exclude<CatalogKind, 'transport'>;
+interface ForestryCatalogEntry { id: string; kind: CatalogKind; name: string; dni: string; domicile: string; vehicleType?: string; vehicleModel?: string; plate?: string }
 interface PhotoDraft { file: File; dataUrl: string; size: number }
 
 const localToday = () => {
@@ -74,7 +79,7 @@ const localToday = () => {
 
 const blankForm = (): TripForm => ({
   departureDate: localToday(), guideNumber: '', guideReferenceSeries: '', guideReferenceNumber: '', remitoNumber: '', invoiceNumber: '',
-  driverName: '', driverDni: '', vehicleOwner: '', plate: '', origin: 'El Desayuno', locality: 'San Salvador de Jujuy', department: 'Manuel Belgrano',
+  driverName: '', driverDni: '', vehicleOwner: '', vehicleType: '', vehicleModel: '', plate: '', origin: 'El Desayuno', locality: 'San Salvador de Jujuy', department: 'Manuel Belgrano',
   destination: 'Río Blanco', consignee: 'Papel Noa', domicile: '', forestClass: 'Leña', species: 'Eucalipto', volumeM3: '', notes: '',
 });
 
@@ -99,7 +104,7 @@ const printRemito = (trip: ForestryTrip) => {
       <header class="brand"><div class="mark">ED</div><div><strong>EL DESAYUNO</strong><small>FIDEICOMISO</small></div><div class="document"><span>REMITO</span><small>BORRADOR · pendiente de configuración fiscal</small><b>N.º ${text(trip.remitoNumber)}</b><small>Ejemplar ${copy}</small></div></header>
       <div class="taxline">Dr. Chomnales N.º 100 · (4600) San Salvador de Jujuy · Jujuy <span>CUIT: 30-71957079-4</span></div>
       <div class="meta"><div><label>Fecha</label><b>${date}</b></div><div><label>Guía forestal</label><b>${text(trip.guideNumber)}</b></div><div><label>Factura N.º</label><b>${text(trip.invoiceNumber || '—')}</b></div></div>
-      <div class="fields"><div><label>Señor(es) / Consignatario</label><b>${text(trip.consignee || 'Papel Noa')}</b></div><div><label>Domicilio</label><b>${text(trip.domicile)}</b></div><div><label>Empresa de transporte</label><b>${text(trip.vehicleOwner)}</b></div><div class="twocol"><div><label>Chofer</label><b>${text(trip.driverName)}</b></div><div><label>DNI del chofer</label><b>${text(trip.driverDni)}</b></div></div><div class="twocol"><div><label>Dominio</label><b>${text(trip.plate)}</b></div><div><label>Lugar de extracción</label><b>${text(trip.origin)}</b></div></div><div><label>Localidad · Departamento</label><b>${text([trip.locality, trip.department].filter(Boolean).join(' · '))}</b></div></div>
+      <div class="fields"><div><label>Señor(es) / Consignatario</label><b>${text(trip.consignee || 'Papel Noa')}</b></div><div><label>Domicilio</label><b>${text(trip.domicile)}</b></div><div><label>Empresa de transporte</label><b>${text(trip.vehicleOwner)}</b></div><div class="twocol"><div><label>Chofer</label><b>${text(trip.driverName)}</b></div><div><label>DNI del chofer</label><b>${text(trip.driverDni)}</b></div></div><div class="twocol"><div><label>Vehículo</label><b>${text([trip.vehicleType, trip.vehicleModel].filter(Boolean).join(' · '))}</b></div><div><label>Patente</label><b>${text(trip.plate)}</b></div></div><div><label>Lugar de extracción</label><b>${text(trip.origin)}</b></div><div><label>Localidad · Departamento</label><b>${text([trip.locality, trip.department].filter(Boolean).join(' · '))}</b></div></div>
       <table><thead><tr><th>CANTIDAD</th><th>UNIDAD</th><th>ESPECIE / DESCRIPCIÓN</th></tr></thead><tbody><tr><td>${volume}</td><td>m³</td><td>${text(trip.forestClass)} · ${text(trip.species)}</td></tr>${Array.from({ length: 6 }, () => '<tr class="blank"><td>&nbsp;</td><td></td><td></td></tr>').join('')}</tbody></table>
       <div class="notes"><label>Aclaraciones</label><p>${text(trip.notes)}</p><span>Destino: ${text(trip.destination)}</span></div>
       <footer><div><label>Recibí conforme</label></div><div><label>Fecha</label></div><div><label>Aclaración y firma</label></div></footer>
@@ -146,10 +151,13 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<TripForm>(blankForm);
   const [catalog, setCatalog] = useState<ForestryCatalogEntry[]>([]);
-  const [activeCatalogForm, setActiveCatalogForm] = useState<CatalogKind | null>(null);
+  const [activeCatalogForm, setActiveCatalogForm] = useState<CatalogFormKind | null>(null);
   const [catalogName, setCatalogName] = useState('');
   const [catalogDni, setCatalogDni] = useState('');
   const [catalogDomicile, setCatalogDomicile] = useState('');
+  const [catalogVehicleType, setCatalogVehicleType] = useState('');
+  const [catalogVehicleModel, setCatalogVehicleModel] = useState('');
+  const [catalogPlate, setCatalogPlate] = useState('');
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [photos, setPhotos] = useState<Record<PhotoKind, PhotoDraft | null>>(emptyPhoto);
   const [activePhoto, setActivePhoto] = useState<PhotoKind>('guide');
@@ -187,25 +195,30 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
     void loadCatalog();
   }, []);
 
-  const startCatalogEntry = (kind: CatalogKind) => {
+  const startCatalogEntry = (kind: CatalogFormKind) => {
     setActiveCatalogForm(kind);
-    setCatalogName(kind === 'driver' ? form.driverName : kind === 'consignee' ? form.consignee : form.vehicleOwner);
+    setCatalogName(kind === 'driver' ? form.driverName : kind === 'consignee' ? form.consignee : '');
     setCatalogDni(kind === 'driver' ? form.driverDni : '');
     setCatalogDomicile(kind === 'consignee' ? form.domicile : '');
+    setCatalogVehicleType(kind === 'vehicle' ? form.vehicleType : '');
+    setCatalogVehicleModel(kind === 'vehicle' ? form.vehicleModel : '');
+    setCatalogPlate(kind === 'vehicle' ? form.plate : '');
     setError('');
   };
 
   const saveCatalogEntry = async (event?: React.FormEvent) => {
     event?.preventDefault();
     if (!activeCatalogForm || savingCatalog) return;
-    if (!catalogName.trim()) { setError('Ingresá el nombre para dar de alta.'); return; }
+    if (activeCatalogForm === 'vehicle') {
+      if (!catalogVehicleType.trim() || !catalogVehicleModel.trim() || !catalogPlate.trim()) { setError('Completá tipo, modelo y patente del vehículo.'); return; }
+    } else if (!catalogName.trim()) { setError('Ingresá el nombre para dar de alta.'); return; }
     if (activeCatalogForm === 'driver' && !catalogDni.trim()) { setError('Ingresá el DNI del chofer.'); return; }
     setSavingCatalog(true);
     setError('');
     try {
       const response = await fetch('/api/forestry/catalog', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: activeCatalogForm, name: catalogName.trim(), dni: catalogDni.trim(), domicile: catalogDomicile.trim(), createdBy: currentUser.name }),
+        body: JSON.stringify({ kind: activeCatalogForm, name: activeCatalogForm === 'vehicle' ? catalogPlate.trim().toUpperCase() : catalogName.trim(), plate: catalogPlate.trim().toUpperCase(), vehicleType: catalogVehicleType.trim(), vehicleModel: catalogVehicleModel.trim(), dni: catalogDni.trim(), domicile: catalogDomicile.trim(), createdBy: currentUser.name }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success || !payload.entry) throw new Error(payload.error || 'No se pudo dar de alta el dato.');
@@ -214,6 +227,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
       if (entry.kind === 'driver') setForm((current) => ({ ...current, driverName: entry.name, driverDni: entry.dni }));
       if (entry.kind === 'consignee') setForm((current) => ({ ...current, consignee: entry.name, domicile: entry.domicile || current.domicile }));
       if (entry.kind === 'transport') setForm((current) => ({ ...current, vehicleOwner: entry.name }));
+      if (entry.kind === 'vehicle') setForm((current) => ({ ...current, plate: entry.plate || entry.name, vehicleType: entry.vehicleType || '', vehicleModel: entry.vehicleModel || '' }));
       setActiveCatalogForm(null);
       setMessage(payload.existing ? 'Ese dato ya estaba dado de alta y quedó seleccionado.' : 'Alta guardada y seleccionada para esta salida.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo dar de alta el dato.'); }
@@ -227,8 +241,11 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
     } else if (kind === 'consignee') {
       const match = catalog.find((entry) => entry.kind === 'consignee' && entry.name.toLocaleLowerCase() === value.trim().toLocaleLowerCase());
       setForm((current) => ({ ...current, consignee: value, domicile: match?.domicile || current.domicile }));
-    } else {
+    } else if (kind === 'transport') {
       setForm((current) => ({ ...current, vehicleOwner: value }));
+    } else {
+      const match = catalog.find((entry) => entry.kind === 'vehicle' && (entry.plate || entry.name).toLocaleLowerCase() === value.trim().toLocaleLowerCase());
+      setForm((current) => ({ ...current, plate: value.toUpperCase(), vehicleType: match?.vehicleType || '', vehicleModel: match?.vehicleModel || '' }));
     }
   };
 
@@ -383,8 +400,8 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
           <Field label="Factura N.º (si corresponde)"><input value={form.invoiceNumber} onChange={(e) => updateField('invoiceNumber', e.target.value)} className={inputClass} /></Field>
           <Field label="Chofer *"><div className="flex gap-2"><input required list="forestry-drivers" value={form.driverName} onChange={(e) => updateCatalogField('driver', e.target.value)} placeholder="Seleccioná o escribí el nombre" className={inputClass} /><datalist id="forestry-drivers">{catalog.filter((entry) => entry.kind === 'driver').map((entry) => <option key={entry.id} value={entry.name}>{entry.dni}</option>)}</datalist><button type="button" onClick={() => startCatalogEntry('driver')} className="shrink-0 rounded border border-[#0F766E] px-3 text-xs font-semibold text-[#0F766E]">+ Alta</button></div></Field>
           <Field label="DNI del chofer *"><input required inputMode="numeric" value={form.driverDni} onChange={(e) => updateField('driverDni', e.target.value)} placeholder="DNI" className={inputClass} /></Field>
-          <Field label="Empresa de transporte"><div className="flex gap-2"><input list="forestry-transports" value={form.vehicleOwner} onChange={(e) => updateCatalogField('transport', e.target.value)} placeholder="Nombre de la empresa" className={inputClass} /><datalist id="forestry-transports">{catalog.filter((entry) => entry.kind === 'transport').map((entry) => <option key={entry.id} value={entry.name} />)}</datalist><button type="button" onClick={() => startCatalogEntry('transport')} className="shrink-0 rounded border border-[#0F766E] px-3 text-xs font-semibold text-[#0F766E]">+ Alta</button></div></Field>
-          <Field label="Patente *"><input required value={form.plate} onChange={(e) => updateField('plate', e.target.value.toUpperCase())} className={inputClass} /></Field>
+          <Field label="Empresa de transporte"><input list="forestry-transports" value={form.vehicleOwner} onChange={(e) => updateCatalogField('transport', e.target.value)} placeholder="Nombre de la empresa" className={inputClass} /><datalist id="forestry-transports">{catalog.filter((entry) => entry.kind === 'transport').map((entry) => <option key={entry.id} value={entry.name} />)}</datalist></Field>
+          <div className="grid gap-3 rounded border border-[#DED7C2] bg-[#FAF8F5] p-3 sm:col-span-2 sm:grid-cols-3 xl:col-span-3"><Field label="Tipo de vehículo"><input value={form.vehicleType} onChange={(e) => updateField('vehicleType', e.target.value)} placeholder="Camión, acoplado…" className={inputClass} /></Field><Field label="Modelo"><input value={form.vehicleModel} onChange={(e) => updateField('vehicleModel', e.target.value)} placeholder="Marca y modelo" className={inputClass} /></Field><Field label="Patente *"><div className="flex gap-2"><input required list="forestry-vehicles" value={form.plate} onChange={(e) => updateCatalogField('vehicle', e.target.value)} placeholder="Ej. AB123CD" className={inputClass} /><datalist id="forestry-vehicles">{catalog.filter((entry) => entry.kind === 'vehicle').map((entry) => <option key={entry.id} value={entry.plate || entry.name}>{[entry.vehicleType, entry.vehicleModel].filter(Boolean).join(' · ')}</option>)}</datalist><button type="button" onClick={() => startCatalogEntry('vehicle')} className="shrink-0 rounded border border-[#0F766E] px-3 text-xs font-semibold text-[#0F766E]">+ Alta</button></div></Field></div>
           <Field label="Lugar de extracción *"><input required value={form.origin} onChange={(e) => updateField('origin', e.target.value)} className={inputClass} /></Field>
           <Field label="Localidad / departamento"><input value={form.locality} onChange={(e) => updateField('locality', e.target.value)} className={inputClass} /></Field>
           <Field label="Departamento"><input value={form.department} onChange={(e) => updateField('department', e.target.value)} className={inputClass} /></Field>
@@ -395,7 +412,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
           <Field label="Especie *"><input required value={form.species} onChange={(e) => updateField('species', e.target.value)} className={inputClass} /></Field>
           <Field label="Volumen medido en garita (m³) *"><input required type="number" min="0.001" step="0.001" value={form.volumeM3} onChange={(e) => updateField('volumeM3', e.target.value)} placeholder="13,808" className={inputClass} /></Field>
         </div>
-        {activeCatalogForm && <section className="rounded border border-[#C7D8D1] bg-[#F3F8F5] p-4"><div className="mb-3 flex items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">Alta rápida</p><h3 className="text-sm font-semibold text-[#18332F]">{activeCatalogForm === 'driver' ? 'Nuevo chofer' : activeCatalogForm === 'consignee' ? 'Nuevo consignatario / empresa destinataria' : 'Nueva empresa de transporte'}</h3></div><button type="button" onClick={() => setActiveCatalogForm(null)} className="rounded p-1 text-[#637568] hover:bg-white" aria-label="Cerrar alta"><X className="h-4 w-4" /></button></div><div className="grid gap-3 sm:grid-cols-2">{activeCatalogForm === 'driver' ? <><Field label="Nombre y apellido *"><input autoFocus required value={catalogName} onChange={(e) => setCatalogName(e.target.value)} className={inputClass} /></Field><Field label="DNI *"><input required inputMode="numeric" value={catalogDni} onChange={(e) => setCatalogDni(e.target.value)} className={inputClass} /></Field></> : <><Field label={activeCatalogForm === 'consignee' ? 'Nombre / razón social *' : 'Empresa de transporte *'}><input autoFocus required value={catalogName} onChange={(e) => setCatalogName(e.target.value)} className={inputClass} /></Field>{activeCatalogForm === 'consignee' && <Field label="Domicilio"><input value={catalogDomicile} onChange={(e) => setCatalogDomicile(e.target.value)} className={inputClass} /></Field>}</>}</div><div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setActiveCatalogForm(null)} className="rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F]">Cancelar</button><button type="button" disabled={savingCatalog} onClick={() => void saveCatalogEntry()} className="inline-flex items-center gap-2 rounded bg-[#183A31] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">{savingCatalog ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{savingCatalog ? 'Guardando…' : 'Guardar alta'}</button></div></section>}
+        {activeCatalogForm && <section className="rounded border border-[#C7D8D1] bg-[#F3F8F5] p-4"><div className="mb-3 flex items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">Alta rápida</p><h3 className="text-sm font-semibold text-[#18332F]">{activeCatalogForm === 'driver' ? 'Nuevo chofer' : activeCatalogForm === 'consignee' ? 'Nuevo consignatario / empresa destinataria' : 'Nuevo vehículo'}</h3></div><button type="button" onClick={() => setActiveCatalogForm(null)} className="rounded p-1 text-[#637568] hover:bg-white" aria-label="Cerrar alta"><X className="h-4 w-4" /></button></div><div className="grid gap-3 sm:grid-cols-2">{activeCatalogForm === 'driver' ? <><Field label="Nombre y apellido *"><input autoFocus required value={catalogName} onChange={(e) => setCatalogName(e.target.value)} className={inputClass} /></Field><Field label="DNI *"><input required inputMode="numeric" value={catalogDni} onChange={(e) => setCatalogDni(e.target.value)} className={inputClass} /></Field></> : activeCatalogForm === 'consignee' ? <><Field label="Nombre / razón social *"><input autoFocus required value={catalogName} onChange={(e) => setCatalogName(e.target.value)} className={inputClass} /></Field><Field label="Domicilio"><input value={catalogDomicile} onChange={(e) => setCatalogDomicile(e.target.value)} className={inputClass} /></Field></> : <><Field label="Tipo de vehículo *"><input autoFocus required value={catalogVehicleType} onChange={(e) => setCatalogVehicleType(e.target.value)} placeholder="Camión, acoplado…" className={inputClass} /></Field><Field label="Modelo *"><input required value={catalogVehicleModel} onChange={(e) => setCatalogVehicleModel(e.target.value)} placeholder="Marca y modelo" className={inputClass} /></Field><Field label="Patente *"><input required value={catalogPlate} onChange={(e) => setCatalogPlate(e.target.value.toUpperCase())} placeholder="Ej. AB123CD" className={inputClass} /></Field></>}</div><div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setActiveCatalogForm(null)} className="rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F]">Cancelar</button><button type="button" disabled={savingCatalog} onClick={() => void saveCatalogEntry()} className="inline-flex items-center gap-2 rounded bg-[#183A31] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">{savingCatalog ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{savingCatalog ? 'Guardando…' : 'Guardar alta'}</button></div></section>}
         <Field label="Aclaraciones"><textarea rows={2} value={form.notes} onChange={(e) => updateField('notes', e.target.value)} className={inputClass} placeholder="Anotaciones del control de salida" /></Field>
         <div className="grid gap-3 md:grid-cols-2">{photoPanel('guide', 'Foto de la guía')} {photoPanel('remito', 'Foto del remito triplicado')}</div>
         <div className="flex flex-col-reverse gap-2 border-t border-[#EFEAE0] pt-4 sm:flex-row sm:justify-end"><button type="button" onClick={() => setShowForm(false)} className="rounded border border-[#DCD4C0] px-4 py-2 text-sm font-semibold text-[#18332F]">Cancelar</button><button disabled={saving} className="inline-flex items-center justify-center gap-2 rounded bg-[#183A31] px-5 py-2 text-sm font-semibold text-white disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{saving ? 'Guardando…' : 'Registrar salida'}</button></div>
@@ -407,7 +424,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
       {loading ? <div className="flex items-center justify-center gap-2 p-12 text-sm text-[#637568]"><LoaderCircle className="h-4 w-4 animate-spin" />Cargando viajes…</div> : visibleTrips.length === 0 ? <div className="p-12 text-center"><Truck className="mx-auto h-8 w-8 text-[#A9B7AE]" /><p className="mt-2 text-sm font-semibold text-[#18332F]">No hay viajes en esta vista</p><p className="mt-1 text-xs text-[#7A8E7E]">Las salidas registradas y su estado aparecerán acá.</p></div> : <div className="divide-y divide-[#EFEAE0]">{visibleTrips.map((trip) => <article key={trip.id} className="p-4 sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-[#18332F]">Guía {trip.guideNumber}</h3><span className={`rounded px-2 py-1 text-[10px] font-bold uppercase ${trip.status === 'cerrado' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{trip.status === 'cerrado' ? 'Cerrado · con peso' : 'En ruta · falta peso'}</span></div>
           <p className="mt-1 text-xs text-[#637568]">Salida {formatDate(trip.departureDate)} · Remito {trip.remitoNumber}{trip.guideReferenceSeries || trip.guideReferenceNumber ? ` · Guía referida ${trip.guideReferenceSeries} ${trip.guideReferenceNumber}` : ''}</p>
-          <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4"><Info label="Chofer" value={trip.driverName} /><Info label="DNI" value={trip.driverDni || '—'} /><Info label="Empresa de transporte" value={trip.vehicleOwner || '—'} /><Info label="Patente" value={trip.plate} /><Info label="Destino" value={`${trip.consignee || ''}${trip.destination ? ` · ${trip.destination}` : ''}`} /><Info label="Lugar de extracción" value={trip.origin || '—'} /><Info label="Producto" value={`${trip.forestClass} · ${trip.species}`} /><Info label="Medido en garita" value={`${formatNumber(trip.volumeM3)} m³`} /><Info label="Factura" value={trip.invoiceNumber || 'Sin factura asociada'} />{trip.status === 'cerrado' && <Info label="Peso de regreso" value={`${formatNumber(Number(trip.weightTons))} t · ${formatDate(trip.returnDate)}`} />}</div>
+          <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4"><Info label="Chofer" value={trip.driverName} /><Info label="DNI" value={trip.driverDni || '—'} /><Info label="Empresa de transporte" value={trip.vehicleOwner || '—'} /><Info label="Vehículo" value={[trip.vehicleType, trip.vehicleModel].filter(Boolean).join(' · ') || '—'} /><Info label="Patente" value={trip.plate} /><Info label="Destino" value={`${trip.consignee || ''}${trip.destination ? ` · ${trip.destination}` : ''}`} /><Info label="Lugar de extracción" value={trip.origin || '—'} /><Info label="Producto" value={`${trip.forestClass} · ${trip.species}`} /><Info label="Medido en garita" value={`${formatNumber(trip.volumeM3)} m³`} /><Info label="Factura" value={trip.invoiceNumber || 'Sin factura asociada'} />{trip.status === 'cerrado' && <Info label="Peso de regreso" value={`${formatNumber(Number(trip.weightTons))} t · ${formatDate(trip.returnDate)}`} />}</div>
           {trip.notes && <p className="mt-3 text-xs text-[#637568]">Aclaración: {trip.notes}</p>}
           <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={() => { if (!printRemito(trip)) setError('El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio e intentá de nuevo.'); }} className="inline-flex items-center gap-1.5 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><Printer className="h-3.5 w-3.5 text-[#0F766E]" />Imprimir borrador · 3 ejemplares</button>{trip.guideImageUrl && <a href={trip.guideImageUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><FileText className="h-3.5 w-3.5 text-[#0F766E]" />Ver guía</a>}{trip.remitoImageUrl && <a href={trip.remitoImageUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><FileText className="h-3.5 w-3.5 text-[#9A6A32]" />Ver foto remito triplicado</a>}</div>
         </div>
