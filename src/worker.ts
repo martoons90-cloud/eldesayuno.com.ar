@@ -39,6 +39,7 @@ export interface R2Bucket {
     httpMetadata?: { contentType?: string; contentDisposition?: string };
   }): Promise<unknown>;
   get(key: string): Promise<R2ObjectBody | null>;
+  delete(key: string): Promise<void>;
 }
 
 export interface Env {
@@ -1080,7 +1081,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
     }
   }
 
-  if (pathname === '/api/forestry/trips' && (method === 'GET' || method === 'POST')) {
+  if (pathname === '/api/forestry/trips' && (method === 'GET' || method === 'POST' || method === 'DELETE')) {
     try {
       await env.DB.prepare(`
         CREATE TABLE IF NOT EXISTS forestry_trips (
@@ -1122,6 +1123,21 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       const existingTripColumns = new Set((tripColumns.results || []).map((column) => column.name));
       for (const column of ['vehicle_type', 'vehicle_model'] as const) {
         if (!existingTripColumns.has(column)) await env.DB.prepare(`ALTER TABLE forestry_trips ADD COLUMN ${column} TEXT NOT NULL DEFAULT '';`).run();
+      }
+
+      if (method === 'DELETE') {
+        const id = url.searchParams.get('id') || '';
+        if (!id) return jsonResponse({ success: false, error: 'Falta indicar el viaje a eliminar.' }, 400, corsHeaders);
+        const row = await env.DB.prepare('SELECT guide_image_url, remito_image_url FROM forestry_trips WHERE id = ?;').bind(id).first<Record<string, string>>();
+        if (!row) return jsonResponse({ success: false, error: 'El viaje ya no existe.' }, 404, corsHeaders);
+        await env.DB.prepare('DELETE FROM forestry_trips WHERE id = ?;').bind(id).run();
+        for (const imageUrl of [row.guide_image_url, row.remito_image_url]) {
+          try {
+            const key = new URL(String(imageUrl || ''), url.origin).searchParams.get('key') || '';
+            if (/^fotos\/[a-zA-Z0-9._/-]+$/.test(key) && !key.includes('..')) await env.R2.delete(key);
+          } catch { /* El registro ya fue eliminado; una URL antigua no impide completar la acción. */ }
+        }
+        return jsonResponse({ success: true }, 200, corsHeaders);
       }
 
       if (method === 'GET') {
@@ -1191,8 +1207,16 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
           notes, guide_image_url, remito_image_url, return_date, weight_tons, created_by, created_at, updated_at
         ) VALUES (${Array(31).fill('?').join(', ')})
         ON CONFLICT(id) DO UPDATE SET
-          status=excluded.status, return_date=excluded.return_date, weight_tons=excluded.weight_tons,
-          updated_at=excluded.updated_at;
+          status=excluded.status, departure_date=excluded.departure_date, guide_number=excluded.guide_number,
+          guide_reference_series=excluded.guide_reference_series, guide_reference_number=excluded.guide_reference_number,
+          remito_number=excluded.remito_number, invoice_number=excluded.invoice_number, driver_name=excluded.driver_name,
+          driver_dni=excluded.driver_dni, vehicle_owner=excluded.vehicle_owner, vehicle_type=excluded.vehicle_type,
+          vehicle_model=excluded.vehicle_model, plate=excluded.plate, origin=excluded.origin, locality=excluded.locality,
+          department=excluded.department, destination=excluded.destination, consignee=excluded.consignee, domicile=excluded.domicile,
+          forest_class=excluded.forest_class, species=excluded.species, volume_m3=excluded.volume_m3, notes=excluded.notes,
+          guide_image_url=excluded.guide_image_url, remito_image_url=excluded.remito_image_url,
+          return_date=excluded.return_date, weight_tons=excluded.weight_tons, created_by=excluded.created_by,
+          created_at=excluded.created_at, updated_at=excluded.updated_at;
       `).bind(...values).run();
       return jsonResponse({ success: true, trip: { ...trip, status: trip.status === 'cerrado' ? 'cerrado' : 'salida', volumeM3, weightTons, updatedAt } }, 200, corsHeaders);
     } catch (err: any) {
