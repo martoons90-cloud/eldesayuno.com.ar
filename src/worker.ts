@@ -1080,7 +1080,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       const volumeM3 = Number(trip.volumeM3);
       const weightTons = trip.weightTons === null || trip.weightTons === '' || trip.weightTons === undefined ? null : Number(trip.weightTons);
       const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(trip.departureDate || ''));
-      if (!trip.id || !validDate || !trip.guideNumber || !trip.remitoNumber || !trip.driverName || !trip.plate || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
+      if (!trip.id || !validDate || !trip.guideNumber || !trip.remitoNumber || !trip.driverName || !trip.plate || !trip.origin || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
         return jsonResponse({ success: false, error: 'Faltan datos obligatorios de la salida o el volumen no es válido.' }, 400, corsHeaders);
       }
       if (!['salida', 'cerrado'].includes(String(trip.status || 'salida')) || (trip.status === 'cerrado' && (!/^\d{4}-\d{2}-\d{2}$/.test(String(trip.returnDate || '')) || !Number.isFinite(weightTons) || Number(weightTons) <= 0))) {
