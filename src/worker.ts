@@ -1004,6 +1004,57 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
 
   // 11. Forestry truck dispatch cycle. Documents stay in R2; only their URLs
   // and the guide/remito/weight fields are stored in D1.
+  if (pathname === '/api/forestry/catalog' && (method === 'GET' || method === 'POST')) {
+    try {
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS forestry_catalog (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          name TEXT NOT NULL,
+          dni TEXT NOT NULL DEFAULT '',
+          domicile TEXT NOT NULL DEFAULT '',
+          created_by TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+      `).run();
+
+      if (method === 'GET') {
+        const rows = await env.DB.prepare('SELECT * FROM forestry_catalog ORDER BY name COLLATE NOCASE;').all<Record<string, any>>();
+        const entries = (rows.results || []).map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          name: row.name || '',
+          dni: row.dni || '',
+          domicile: row.domicile || '',
+        }));
+        return jsonResponse({ success: true, entries }, 200, corsHeaders);
+      }
+
+      const body = (await request.json()) as Record<string, any>;
+      const kind = String(body.kind || '');
+      const name = String(body.name || '').trim();
+      if (!['driver', 'consignee', 'transport'].includes(kind) || !name) {
+        return jsonResponse({ success: false, error: 'Indicá el tipo y el nombre para darlo de alta.' }, 400, corsHeaders);
+      }
+      const existing = await env.DB.prepare('SELECT * FROM forestry_catalog WHERE kind = ? AND name = ? COLLATE NOCASE LIMIT 1;').bind(kind, name).first<Record<string, any>>();
+      if (existing) {
+        return jsonResponse({ success: true, existing: true, entry: { id: existing.id, kind: existing.kind, name: existing.name, dni: existing.dni || '', domicile: existing.domicile || '' } }, 200, corsHeaders);
+      }
+      const entry = {
+        id: `forestry-${kind}-${crypto.randomUUID()}`,
+        kind,
+        name,
+        dni: String(body.dni || '').trim(),
+        domicile: String(body.domicile || '').trim(),
+      };
+      await env.DB.prepare('INSERT INTO forestry_catalog (id, kind, name, dni, domicile, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?);')
+        .bind(entry.id, entry.kind, entry.name, entry.dni, entry.domicile, String(body.createdBy || ''), new Date().toISOString()).run();
+      return jsonResponse({ success: true, entry }, 201, corsHeaders);
+    } catch (err: any) {
+      return jsonResponse({ success: false, error: err?.message || 'No se pudo guardar el dato del padrón forestal.' }, 500, corsHeaders);
+    }
+  }
+
   if (pathname === '/api/forestry/trips' && (method === 'GET' || method === 'POST')) {
     try {
       await env.DB.prepare(`
