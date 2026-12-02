@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, UserRole, Booking, DateBlock, TrustSettings, HouseRule, UsefulContact, DocumentItem, CustomCategory, AppModuleId, ModuleAccessLevel, getDefaultModuleAccess, getModuleAccess, isUserIntendente } from '../types';
+import { User, UserRole, Booking, DateBlock, TrustSettings, HouseRule, UsefulContact, DocumentItem, CustomCategory, AppModuleId, ModuleAccessLevel, getDefaultModuleAccess, getModuleAccess, isUserAdmin, isUserIntendente } from '../types';
 import { storageService } from '../services/storageService';
 import { d1Service, D1Config } from '../services/d1Service';
 import { r2Service, R2Config } from '../services/r2Service';
@@ -156,6 +156,19 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
       return;
     }
     showSuccess(`Permiso de ${permissionTarget.name} actualizado.`);
+  };
+
+  const handleRestoreRolePermissions = async () => {
+    if (!permissionTarget || !isUserAdmin(permissionTarget)) return;
+    if (!window.confirm(`¿Restablecer los permisos predeterminados del rol Administrador para ${permissionTarget.name}? Esto volverá a habilitar sus accesos base.`)) return;
+    setSavingPermission(`${permissionTarget.id}:restore`);
+    const saved = await storageService.saveUser({ ...permissionTarget, moduleAccess: {} });
+    setSavingPermission(null);
+    if (!saved) {
+      alert('La base de datos no confirmó el cambio. No se aplicó.');
+      return;
+    }
+    showSuccess(`Se restablecieron los permisos base de ${permissionTarget.name}.`);
   };
 
   // Shares / Equity Matrix Modal State
@@ -1710,7 +1723,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                   <span>Central de Permisos por Persona</span>
                 </h3>
                 <p className="text-xs text-[#637568] mt-1 leading-relaxed">
-                  Elegí una persona y definí una excepción para cada módulo. <strong>Heredado</strong> mantiene lo que ya recibe por su rol; los cambios quedan guardados en la base central.
+                  Elegí qué módulos puede abrir cada persona. En Administradores, al personalizar permisos, sólo quedan habilitados los módulos configurados; todo lo demás se bloquea.
                 </p>
               </div>
 
@@ -1732,6 +1745,16 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                     <span className="font-bold text-[#18332F]">Rol base:</span> {isUserIntendente(permissionTarget) ? 'Intendencia (acceso total)' : permissionTarget.role === 'staff' ? 'Administrativo (sin accesos predeterminados)' : permissionTarget.role === 'admin' ? 'Administrador' : permissionTarget.role === 'fiduciante' ? 'Fiduciante' : permissionTarget.isCabezaDeEquipo ? 'Cabeza de grupo' : 'Copropietario'}
                   </div>
                 )}
+                {permissionTarget?.role === 'admin' && Object.values(permissionTarget.moduleAccess || {}).some((level) => level === 'none' || level === 'view' || level === 'write') && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRestoreRolePermissions()}
+                    disabled={savingPermission === `${permissionTarget.id}:restore`}
+                    className="h-10 rounded-lg border border-[#D8C9AA] bg-[#FBF8F1] px-3 text-xs font-bold text-[#68552F] hover:bg-[#F4EEDF] disabled:opacity-50"
+                  >
+                    Restablecer permisos del rol
+                  </button>
+                )}
               </div>
 
               {permissionTarget && isUserIntendente(permissionTarget) ? (
@@ -1751,6 +1774,7 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                             const override = permissionTarget.moduleAccess?.[module.id];
                             const inherited = getDefaultModuleAccess(permissionTarget, module.id);
                             const effective = getModuleAccess(permissionTarget, module.id);
+                            const restrictedAdmin = permissionTarget.role === 'admin' && Object.values(permissionTarget.moduleAccess || {}).some((level) => level === 'none' || level === 'view' || level === 'write');
                             const savingKey = `${permissionTarget.id}:${module.id}`;
                             return (
                               <div key={module.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -1759,12 +1783,12 @@ export const UnifiedSettingsPanel: React.FC<UnifiedSettingsPanelProps> = ({
                                   <p className="text-[11px] text-[#71817C]">{module.description} · Actual: <strong className="text-[#315D5B]">{effective === 'write' ? 'Gestionar' : effective === 'view' ? 'Sólo ver' : 'Sin acceso'}</strong></p>
                                 </div>
                                 <select
-                                  value={override || 'inherited'}
+                                  value={override || (restrictedAdmin ? 'none' : 'inherited')}
                                   disabled={savingPermission === savingKey}
                                   onChange={(event) => void handlePermissionChange(module.id, event.target.value as 'inherited' | ModuleAccessLevel)}
                                   className="h-9 min-w-[168px] rounded-lg border border-[#CBD8D3] bg-white px-2 text-xs font-semibold text-[#18332F] outline-none focus:border-[#315D5B] disabled:opacity-50"
                                 >
-                                  <option value="inherited">Heredado ({inherited === 'write' ? 'Gestionar' : inherited === 'view' ? 'Sólo ver' : 'Sin acceso'})</option>
+                                  {!restrictedAdmin && <option value="inherited">Heredado ({inherited === 'write' ? 'Gestionar' : inherited === 'view' ? 'Sólo ver' : 'Sin acceso'})</option>}
                                   <option value="none">Sin acceso</option>
                                   <option value="view">Sólo ver</option>
                                   <option value="write">Gestionar</option>

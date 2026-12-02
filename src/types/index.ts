@@ -97,6 +97,13 @@ export const getDefaultModuleAccess = (user?: User | null, module?: AppModuleId)
 export const getModuleAccess = (user?: User | null, module?: AppModuleId): ModuleAccessLevel => {
   if (!user || !module || user.active === false) return 'none';
   if (isUserIntendente(user)) return 'write';
+  const hasCustomAdminPermissions = isUserAdmin(user) && Object.values(user.moduleAccess || {}).some(
+    (level) => level === 'none' || level === 'view' || level === 'write'
+  );
+  // Once permissions are customized for an administrator, treat the list as
+  // an allowlist. Unlisted modules stay closed instead of inheriting the wide
+  // administrator defaults.
+  if (hasCustomAdminPermissions) return user.moduleAccess?.[module] ?? 'none';
   return user.moduleAccess?.[module] ?? getDefaultModuleAccess(user, module);
 };
 

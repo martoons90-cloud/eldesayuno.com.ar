@@ -318,7 +318,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       role,
       isCabezaDeEquipo: role === 'staff' ? false : isCabezaDeEquipo,
       isFiduciante: role === 'staff' ? false : isFiduciante,
-      moduleAccess: role === 'staff' ? staffModuleAccess : undefined,
+      moduleAccess: role === 'staff' ? staffModuleAccess : (editingUser?.moduleAccess || {}),
     });
 
     if (!saved) {

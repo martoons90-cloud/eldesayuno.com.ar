@@ -23,6 +23,8 @@ import {
   User,
   hasPrivilegedAccess,
   getModuleAccess,
+  canViewModule,
+  canWriteModule,
   isUserAdmin,
   isUserIntendente,
 } from '../types';
@@ -74,6 +76,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   const isIntendente = isUserIntendente(currentUser);
   const isFinancialAdmin = isUserAdmin(currentUser);
   const privileged = hasPrivilegedAccess(currentUser);
+  const canRequestBooking = canViewModule(currentUser, 'my-bookings') || canWriteModule(currentUser, 'reservations');
 
   const navigation = isIntendente && adminViewMode === 'admin'
     ? [
@@ -135,15 +138,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         <p className="mt-4 text-[10px] tracking-[0.16em] uppercase text-[#C8D3D1]">Gestión integral</p>
       </div>
 
-      <div className="relative px-5 pt-4">
-        <button
-          type="button"
-          onClick={onOpenNewBooking}
-          className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#F4F1E9] px-3 py-3 text-[11px] font-bold tracking-[0.08em] uppercase text-[#18332F] transition-transform hover:-translate-y-0.5 hover:bg-white cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> Nueva reserva
-        </button>
-      </div>
+      {canRequestBooking && (
+        <div className="relative px-5 pt-4">
+          <button
+            type="button"
+            onClick={onOpenNewBooking}
+            className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#F4F1E9] px-3 py-3 text-[11px] font-bold tracking-[0.08em] uppercase text-[#18332F] transition-transform hover:-translate-y-0.5 hover:bg-white cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Nueva reserva
+          </button>
+        </div>
+      )}
 
       <nav className="relative flex-1 overflow-y-auto px-3 py-4 scrollbar-thin" aria-label="Navegación principal">
         {sections.map((section) => {

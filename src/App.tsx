@@ -49,6 +49,25 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
+const tabModule: Record<string, string> = {
+  dashboard: 'dashboard', calendar: 'calendar', 'my-bookings': 'my-bookings',
+  reservations: 'reservations', blocks: 'reservations', gastos: 'gastos',
+  ingresos: 'ingresos', cobranzas: 'cobranzas', cashflow: 'cashflow',
+  fuel: 'fuel', forestry: 'forestry', inventory: 'inventory', incidents: 'incidents',
+  actas: 'actas', guide: 'guide', settings: 'settings', owners: 'settings',
+  logo: 'settings', identity: 'settings', d1: 'settings', database: 'settings',
+  rules: 'settings', contacts: 'settings', property: 'settings', engine: 'settings',
+  documents: 'settings',
+};
+
+const getFirstAllowedTab = (user: User): string => {
+  const preferenceOrder = [
+    'dashboard', 'forestry', 'calendar', 'my-bookings', 'gastos', 'ingresos',
+    'cobranzas', 'cashflow', 'fuel', 'inventory', 'incidents', 'actas', 'guide',
+  ];
+  return preferenceOrder.find((tab) => canViewModule(user, tab as any)) || 'dashboard';
+};
+
 export default function App() {
   const [isInitialSyncing, setIsInitialSyncing] = useState(true);
   const [initialSyncFailed, setInitialSyncFailed] = useState(false);
@@ -124,7 +143,7 @@ export default function App() {
   // Handle Login
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
-    setActiveTab('dashboard');
+    setActiveTab(getFirstAllowedTab(user));
     refreshData();
     storageService.syncIfOutdated().finally(() => {
       refreshData();
@@ -146,6 +165,7 @@ export default function App() {
 
   // Handle Open New Booking from any button
   const handleOpenNewBooking = () => {
+    if (!canViewModule(currentUser, 'my-bookings') && !canWriteModule(currentUser, 'reservations')) return;
     setInitialBookingDates({ start: null, end: null });
     setIsBookingModalOpen(true);
   };
@@ -164,6 +184,15 @@ export default function App() {
         read: n.readByUserIds ? n.readByUserIds.includes(currentUser.id) : n.read,
       }));
   }, [notifications, currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const module = tabModule[activeTab];
+    const intendenciaOnly = ['reservations', 'blocks', 'settings', 'owners', 'logo', 'identity', 'd1', 'database', 'rules', 'contacts', 'property', 'engine', 'documents'].includes(activeTab);
+    if (!module || !canViewModule(currentUser, module as any) || (intendenciaOnly && !isUserIntendente(currentUser))) {
+      setActiveTab(getFirstAllowedTab(currentUser));
+    }
+  }, [currentUser, activeTab]);
 
   if (isInitialSyncing) {
     return (
@@ -213,6 +242,12 @@ export default function App() {
     .reduce((sum, u) => sum + u.annualQuotaDays, 0);
 
   const handleNavigation = (tab: string) => {
+    const module = tabModule[tab];
+    const intendenciaOnly = ['reservations', 'blocks', 'settings', 'owners', 'logo', 'identity', 'd1', 'database', 'rules', 'contacts', 'property', 'engine', 'documents'].includes(tab);
+    if (!module || !canViewModule(currentUser, module as any) || (intendenciaOnly && !isUserIntendente(currentUser))) {
+      setActiveTab(getFirstAllowedTab(currentUser));
+      return;
+    }
     setActiveTab(tab);
     if (
       tab === 'owners' ||
@@ -282,7 +317,7 @@ export default function App() {
         {/* ========================================================= */}
 
         {/* 1. DASHBOARD VIEW */}
-        {activeTab === 'dashboard' && (
+        {activeTab === 'dashboard' && canViewModule(currentUser, 'dashboard') && (
           isMasterIntendente ? (
             <div className="space-y-6">
               {/* Admin Welcome Hero */}
