@@ -133,7 +133,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
   const [weightTons, setWeightTons] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState<'abiertos' | 'todos' | 'cerrados'>('abiertos');
+  const [filter, setFilter] = useState<'abiertos' | 'todos' | 'cerrados'>('todos');
   const [search, setSearch] = useState('');
 
   const loadTrips = useCallback(async () => {
