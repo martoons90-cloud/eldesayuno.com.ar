@@ -1191,7 +1191,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       const volumeM3 = parseLocalizedDecimal(trip.volumeM3);
       const weightTons = trip.weightTons === null || trip.weightTons === '' || trip.weightTons === undefined ? null : parseLocalizedDecimal(trip.weightTons);
       const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(trip.departureDate || ''));
-      if (!trip.id || !validDate || !trip.guideNumber || !trip.remitoNumber || !trip.driverName || !trip.plate || !trip.origin || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
+      if (!trip.id || !validDate || !trip.guideNumber || !trip.driverName || !trip.plate || !trip.origin || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
         return jsonResponse({ success: false, error: 'Faltan datos obligatorios de la salida o el volumen no es válido.' }, 400, corsHeaders);
       }
       if (!['salida', 'cerrado'].includes(String(trip.status || 'salida')) || (trip.status === 'cerrado' && (!/^\d{4}-\d{2}-\d{2}$/.test(String(trip.returnDate || '')) || !Number.isFinite(weightTons) || Number(weightTons) <= 0))) {
@@ -1201,7 +1201,7 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       const updatedAt = new Date().toISOString();
       const values = [
         String(trip.id), trip.status === 'cerrado' ? 'cerrado' : 'salida', String(trip.departureDate), String(trip.guideNumber),
-        String(trip.guideReferenceSeries || ''), String(trip.guideReferenceNumber || ''), String(trip.remitoNumber), String(trip.invoiceNumber || ''),
+        String(trip.guideReferenceSeries || ''), String(trip.guideReferenceNumber || ''), String(trip.remitoNumber || ''), String(trip.invoiceNumber || ''),
         String(trip.driverName), String(trip.driverDni || ''), String(trip.vehicleOwner || ''), String(trip.vehicleType || ''), String(trip.vehicleModel || ''), String(trip.plate).toUpperCase(),
         String(trip.origin || ''), String(trip.locality || ''), String(trip.department || ''), String(trip.destination), String(trip.consignee || ''),
         String(trip.domicile || ''), String(trip.forestClass || ''), String(trip.species), volumeM3, String(trip.notes || ''),
