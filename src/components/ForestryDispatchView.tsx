@@ -85,6 +85,13 @@ const blankForm = (): TripForm => ({
 
 const formatDate = (value?: string) => value ? new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00`)) : '—';
 const formatNumber = (value: number) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 }).format(value);
+const parseDecimal = (value: string) => {
+  const normalized = value.trim().replace(/\s/g, '');
+  const comma = normalized.lastIndexOf(',');
+  const dot = normalized.lastIndexOf('.');
+  if (comma >= 0 && dot >= 0) return Number(comma > dot ? normalized.replace(/\./g, '').replace(',', '.') : normalized.replace(/,/g, ''));
+  return Number(normalized.replace(',', '.'));
+};
 const compressImage = async (source: File): Promise<PhotoDraft> => {
   const bitmap = await createImageBitmap(source);
   const maxSide = 1800;
@@ -249,7 +256,9 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
     if (saving) return;
     setError('');
     if ((!photos.guide && !editingTrip?.guideImageUrl) || (!photos.remito && !editingTrip?.remitoImageUrl)) { setError('Adjuntá la foto de la guía y del remito para registrar la salida. Podés seleccionar los archivos o pegarlos con Ctrl+V.'); return; }
-    const volume = Number(form.volumeM3.replace(',', '.'));
+    const volume = parseDecimal(form.volumeM3);
+    const editedWeight = weightTons.trim() ? parseDecimal(weightTons) : null;
+    if (editingTrip && editedWeight !== null && (!Number.isFinite(editedWeight) || editedWeight <= 0)) { setError('El peso debe ser un número mayor a cero. Podés escribir decimales con coma o punto.'); return; }
     if (!form.driverName.trim() || !form.driverDni.trim() || !form.plate.trim() || !form.origin.trim() || !form.guideNumber.trim() || !form.remitoNumber.trim() || !Number.isFinite(volume) || volume <= 0) {
       setError('Completá chofer, DNI, patente, lugar de extracción, número de guía, número de remito y metros cúbicos antes de guardar.'); return;
     }
@@ -263,10 +272,10 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
       const trip: ForestryTrip = {
         ...form,
         id: editingTrip?.id || `forest-trip-${crypto.randomUUID()}`,
-        status: editingTrip?.status || 'salida',
+        status: editingTrip ? (editedWeight !== null ? 'cerrado' : 'salida') : 'salida',
         volumeM3: volume,
-        weightTons: editingTrip?.weightTons ?? null,
-        returnDate: editingTrip?.returnDate || '',
+        weightTons: editingTrip ? editedWeight : null,
+        returnDate: editingTrip && editedWeight !== null ? returnDate : '',
         guideImageUrl: newGuideImageUrl,
         remitoImageUrl: newRemitoImageUrl,
         createdBy: editingTrip?.createdBy || currentUser.name,
@@ -297,6 +306,8 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
       domicile: trip.domicile || '', forestClass: trip.forestClass || '', species: trip.species || '', volumeM3: String(trip.volumeM3), notes: trip.notes || '',
     });
     setPhotos(emptyPhoto);
+    setWeightTons(trip.weightTons === null ? '' : String(trip.weightTons));
+    setReturnDate(trip.returnDate || localToday());
     setError(''); setMessage(''); setShowForm(true);
   };
 
@@ -318,7 +329,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
   const closeTrip = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!closingTrip || saving) return;
-    const weight = Number(weightTons.replace(',', '.'));
+    const weight = parseDecimal(weightTons);
     if (!Number.isFinite(weight) || weight <= 0) { setError('Ingresá el peso del camión en toneladas.'); return; }
     setSaving(true); setError('');
     try {
@@ -420,8 +431,13 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
             <Field label="Domicilio consignatario"><input value={form.domicile} onChange={(e) => updateField('domicile', e.target.value)} className={inputClass} /></Field>
             <Field label="Clase de producto"><input value={form.forestClass} onChange={(e) => updateField('forestClass', e.target.value)} className={inputClass} /></Field>
             <Field label="Especie *"><input required value={form.species} onChange={(e) => updateField('species', e.target.value)} className={inputClass} /></Field>
-            <Field label="Volumen medido en garita (m³) *"><input required type="number" min="0.001" step="0.001" value={form.volumeM3} onChange={(e) => updateField('volumeM3', e.target.value)} placeholder="13,808" className={inputClass} /></Field>
+            <Field label="Volumen medido en garita (m³) *"><input required type="text" inputMode="decimal" value={form.volumeM3} onChange={(e) => updateField('volumeM3', e.target.value)} placeholder="13,808 o 13.808" className={inputClass} /></Field>
           </FormGroup>
+          {editingTrip && <FormGroup title="Regreso y peso informado">
+            <Field label="Fecha de regreso"><input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className={inputClass} /></Field>
+            <Field label="Peso del camión (toneladas)"><input type="text" inputMode="decimal" value={weightTons} onChange={(e) => setWeightTons(e.target.value)} placeholder="Ej. 32,49 o 32.49" className={inputClass} /></Field>
+            <p className="self-end pb-2 text-xs text-[#637568]">Si cargás un peso, el viaje queda cerrado. Si lo dejás vacío, queda en ruta.</p>
+          </FormGroup>}
         </div>
         {activeCatalogForm && <section className="rounded border border-[#C7D8D1] bg-[#F3F8F5] p-4"><div className="mb-3 flex items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">Alta rápida</p><h3 className="text-sm font-semibold text-[#18332F]">{activeCatalogForm === 'driver' ? 'Nuevo chofer' : activeCatalogForm === 'consignee' ? 'Nuevo consignatario / empresa destinataria' : 'Nuevo vehículo'}</h3></div><button type="button" onClick={() => setActiveCatalogForm(null)} className="rounded p-1 text-[#637568] hover:bg-white" aria-label="Cerrar alta"><X className="h-4 w-4" /></button></div><div className="grid gap-3 sm:grid-cols-2">{activeCatalogForm === 'driver' ? <><Field label="Nombre y apellido *"><input autoFocus required value={catalogName} onChange={(e) => setCatalogName(e.target.value)} className={inputClass} /></Field><Field label="DNI *"><input required inputMode="numeric" value={catalogDni} onChange={(e) => setCatalogDni(e.target.value)} className={inputClass} /></Field></> : activeCatalogForm === 'consignee' ? <><Field label="Nombre / razón social *"><input autoFocus required value={catalogName} onChange={(e) => setCatalogName(e.target.value)} className={inputClass} /></Field><Field label="Domicilio"><input value={catalogDomicile} onChange={(e) => setCatalogDomicile(e.target.value)} className={inputClass} /></Field></> : <><Field label="Tipo de vehículo *"><input autoFocus required value={catalogVehicleType} onChange={(e) => setCatalogVehicleType(e.target.value)} placeholder="Camión, acoplado…" className={inputClass} /></Field><Field label="Modelo *"><input required value={catalogVehicleModel} onChange={(e) => setCatalogVehicleModel(e.target.value)} placeholder="Marca y modelo" className={inputClass} /></Field><Field label="Patente *"><input required value={catalogPlate} onChange={(e) => setCatalogPlate(e.target.value.toUpperCase())} placeholder="Ej. AB123CD" className={inputClass} /></Field></>}</div><div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setActiveCatalogForm(null)} className="rounded border border-[#DCD4C0] bg-white px-3 py-2 text-xs font-semibold text-[#18332F]">Cancelar</button><button type="button" disabled={savingCatalog} onClick={() => void saveCatalogEntry()} className="inline-flex items-center gap-2 rounded bg-[#183A31] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">{savingCatalog ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{savingCatalog ? 'Guardando…' : 'Guardar alta'}</button></div></section>}
         <Field label="Aclaraciones"><textarea rows={2} value={form.notes} onChange={(e) => updateField('notes', e.target.value)} className={inputClass} placeholder="Anotaciones del control de salida" /></Field>
@@ -443,7 +459,7 @@ export const ForestryDispatchView: React.FC<ForestryDispatchViewProps> = ({ curr
         <td className="whitespace-nowrap px-3 py-3 align-top">{trip.status === 'cerrado' ? <><b className="text-emerald-800">{formatNumber(Number(trip.weightTons))} t</b><span className="mt-1 block text-[10px] text-[#7A8E7E]">{formatDate(trip.returnDate)}</span></> : <><span className="block font-semibold text-amber-900">Pendiente</span>{canManage && <button type="button" onClick={() => { setClosingTrip(closingTrip?.id === trip.id ? null : trip); setReturnDate(localToday()); setWeightTons(''); setError(''); }} className="mt-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-[#183A31] px-2.5 py-2 text-[11px] font-semibold text-white"><Scale className="h-3.5 w-3.5" />{closingTrip?.id === trip.id ? 'Cerrar carga' : 'Cargar peso'}</button>}</>}</td>
         <td className="px-3 py-3 align-top"><span className={`inline-flex rounded px-2 py-1 text-[10px] font-bold uppercase ${trip.status === 'cerrado' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-200 text-amber-950 ring-1 ring-amber-500'}`}>{trip.status === 'cerrado' ? 'Cerrado' : 'Falta cargar peso'}</span>{trip.notes && <span className="mt-1 block max-w-40 text-[10px] text-[#637568]" title={trip.notes}>{trip.notes}</span>}</td>
         <td className="px-3 py-3 align-top"><div className="flex min-w-48 flex-wrap items-center gap-1.5">{canManage && <button type="button" title="Eliminar" onClick={() => setDeletingTrip(trip)} className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-2 text-[11px] font-semibold text-red-700 hover:bg-red-50"><Trash2 className="h-3.5 w-3.5" /><span>Eliminar</span></button>}<button type="button" title="Ver guía y remito" onClick={() => setViewingTrip(trip)} className="inline-flex items-center gap-1 rounded border border-[#C7D8D1] px-2.5 py-2 text-[11px] font-semibold text-[#0F766E] hover:bg-teal-50"><Eye className="h-3.5 w-3.5" /><span>Ver</span></button>{canManage && <button type="button" title="Editar" onClick={() => startEditing(trip)} className="inline-flex items-center gap-1 rounded border border-[#DED7C2] px-2.5 py-2 text-[11px] font-semibold text-[#18332F] hover:bg-[#F4EFE6]"><Pencil className="h-3.5 w-3.5" /><span>Editar</span></button>}</div></td>
-      </tr>{closingTrip?.id === trip.id && <tr className="bg-amber-50"><td colSpan={10} className="border-b border-amber-200 px-4 py-4"><form onSubmit={closeTrip} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"><Field label="Fecha de regreso"><input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className={inputClass} /></Field><Field label="Peso informado (toneladas) *"><input required type="number" min="0.001" step="0.001" value={weightTons} onChange={(e) => setWeightTons(e.target.value)} placeholder="Ej. 32,49" className={inputClass} /></Field><button disabled={saving} className="inline-flex justify-center gap-2 rounded bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Cerrar viaje</button><button type="button" onClick={() => setClosingTrip(null)} className="rounded border border-[#DCD4C0] px-4 py-2.5 text-sm font-semibold text-[#18332F]">Cancelar</button></form></td></tr>}</React.Fragment>)}</tbody></table></div>}
+      </tr>{closingTrip?.id === trip.id && <tr className="bg-amber-50"><td colSpan={10} className="border-b border-amber-200 px-4 py-4"><form onSubmit={closeTrip} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"><Field label="Fecha de regreso"><input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className={inputClass} /></Field><Field label="Peso informado (toneladas) *"><input required type="text" inputMode="decimal" value={weightTons} onChange={(e) => setWeightTons(e.target.value)} placeholder="Ej. 32,49 o 32.49" className={inputClass} /></Field><button disabled={saving} className="inline-flex justify-center gap-2 rounded bg-[#0F766E] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Cerrar viaje</button><button type="button" onClick={() => setClosingTrip(null)} className="rounded border border-[#DCD4C0] px-4 py-2.5 text-sm font-semibold text-[#18332F]">Cancelar</button></form></td></tr>}</React.Fragment>)}</tbody></table></div>}
       <div className="flex items-start gap-2 border-t border-[#EFEAE0] bg-[#FAF8F5] p-3 text-[11px] text-[#637568]"><Clipboard className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9A6A32]" /><span>Guía: original y duplicado acompañan al camionero; el triplicado queda en el talonario. Remito: original y duplicado salen; el triplicado queda en la garita. Al volver, cargá el peso en toneladas para cerrar el viaje.</span></div>
     </section>
 

@@ -120,6 +120,15 @@ function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string,
   });
 }
 
+function parseLocalizedDecimal(value: unknown): number {
+  if (typeof value === 'number') return value;
+  const normalized = String(value ?? '').trim().replace(/\s/g, '');
+  const comma = normalized.lastIndexOf(',');
+  const dot = normalized.lastIndexOf('.');
+  if (comma >= 0 && dot >= 0) return Number(comma > dot ? normalized.replace(/\./g, '').replace(',', '.') : normalized.replace(/,/g, ''));
+  return Number(normalized.replace(',', '.'));
+}
+
 function mapRowToSettings(row: Record<string, any> | null | undefined): Record<string, any> {
   if (!row || typeof row !== 'object') {
     return { ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() };
@@ -1179,8 +1188,8 @@ async function handleApi(request: Request, env: Env): Promise<Response> {
       }
 
       const trip = (await request.json()) as Record<string, any>;
-      const volumeM3 = Number(trip.volumeM3);
-      const weightTons = trip.weightTons === null || trip.weightTons === '' || trip.weightTons === undefined ? null : Number(trip.weightTons);
+      const volumeM3 = parseLocalizedDecimal(trip.volumeM3);
+      const weightTons = trip.weightTons === null || trip.weightTons === '' || trip.weightTons === undefined ? null : parseLocalizedDecimal(trip.weightTons);
       const validDate = /^\d{4}-\d{2}-\d{2}$/.test(String(trip.departureDate || ''));
       if (!trip.id || !validDate || !trip.guideNumber || !trip.remitoNumber || !trip.driverName || !trip.plate || !trip.origin || !trip.destination || !trip.species || !Number.isFinite(volumeM3) || volumeM3 <= 0) {
         return jsonResponse({ success: false, error: 'Faltan datos obligatorios de la salida o el volumen no es válido.' }, 400, corsHeaders);

@@ -2,7 +2,7 @@
  * Versión de producción del ERP / Plataforma El Desayuno.
  * Se actualiza e incrementa con cada modificación y despliegue del sistema.
  */
-export const APP_VERSION = 'v2.34.31';
-export const APP_BUILD_DATE = '2026-12-02';
+export const APP_VERSION = 'v2.34.32';
+export const APP_BUILD_DATE = '2026-12-04';
 export const APP_NAME = 'El Desayuno Sociedad';
 export const APP_STAGE = 'Producción';
